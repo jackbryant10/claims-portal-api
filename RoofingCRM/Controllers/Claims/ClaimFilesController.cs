@@ -11,7 +11,7 @@ namespace RoofingCRM.Controllers.Claims
     /// <summary>
     /// Claim files. The bytes never pass through the API; see <see cref="IClaimFileService"/> for the
     /// three-step upload flow. Contractors only see their own company's claims (enforced by the procs
-    /// through <see cref="ApiControllerBase.ContractorScope"/>).
+    /// through <see cref="ApiControllerBase.Access"/>).
     /// </summary>
     [Route("api/claims/{claimId:int}/files")]
     [Tags("Files")]
@@ -24,7 +24,7 @@ namespace RoofingCRM.Controllers.Claims
         public async Task<ActionResult<StartUploadResponseDTO>> StartUpload([FromRoute, Required] int claimId,
             [FromBody] StartUploadRequestDTO request, CancellationToken token)
         {
-            var result = await _claimFileService.StartUploadAsync(claimId, ContractorScope, UserId, request, token);
+            var result = await _claimFileService.StartUploadAsync(claimId, Access, UserId, request, token);
 
             return result.IsOk ? Ok(result.Value) : ProcProblem(result);
         }
@@ -33,14 +33,14 @@ namespace RoofingCRM.Controllers.Claims
         [EndpointSummary("Step 3: confirm the upload finished.")]
         public async Task<ActionResult> CompleteUpload([FromRoute, Required] int claimId, [FromRoute, Required] int claimFileId,
             CancellationToken token) =>
-            NoContentOrProblem(await _claimFileService.CompleteUploadAsync(claimId, claimFileId, ContractorScope, UserId, token));
+            NoContentOrProblem(await _claimFileService.CompleteUploadAsync(claimId, claimFileId, Access, UserId, token));
 
         [HttpGet("{claimFileId:int}/download")]
         [EndpointSummary("Get a short-lived download URL.")]
         public async Task<ActionResult<DownloadResponseDTO>> Download([FromRoute, Required] int claimId, [FromRoute, Required] int claimFileId,
             CancellationToken token)
         {
-            var result = await _claimFileService.GetDownloadUrlAsync(claimId, claimFileId, ContractorScope, token);
+            var result = await _claimFileService.GetDownloadUrlAsync(claimId, claimFileId, Access, token);
 
             return result.IsOk ? Ok(result.Value) : ProcProblem(result);
         }

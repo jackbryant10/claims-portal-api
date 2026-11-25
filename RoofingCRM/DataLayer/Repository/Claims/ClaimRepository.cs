@@ -24,25 +24,26 @@ namespace RoofingCRM.DataLayer.Repository.Claims
             return ExecuteStoredProcedureAsync(_connectionString, Constants.ClaimGetListForContractor, parameters, MapContractorListItem, token);
         }
 
-        public Task<List<TeamClaimListItem>> GetListForTeamAsync(TeamClaimFilter filter, CancellationToken token)
+        public Task<List<TeamClaimListItem>> GetListForTeamAsync(TeamClaimFilter filter, AccessScope scope, CancellationToken token)
         {
             List<SqlParameter> parameters =
             [
                 Param("@StatusId", SqlDbType.TinyInt, filter.StatusId),
                 Param("@AssignedToUserId", SqlDbType.Int, filter.AssignedToUserId),
-                Param("@ContractorId", SqlDbType.Int, filter.ContractorId),
+                Param("@ContractorId", SqlDbType.Int, filter.ContractorId),   // a filter here, not a scope
                 Param("@Search", SqlDbType.NVarChar, filter.Search, 100),
+                TeamScopeParam(scope),
             ];
 
             return ExecuteStoredProcedureAsync(_connectionString, Constants.ClaimGetListForTeam, parameters, MapTeamListItem, token);
         }
 
-        public async Task<ClaimDetail?> GetByIdAsync(int claimId, int? scopeContractorId, CancellationToken token)
+        public async Task<ClaimDetail?> GetByIdAsync(int claimId, AccessScope scope, CancellationToken token)
         {
             List<SqlParameter> parameters =
             [
                 Param("@ClaimId", SqlDbType.Int, claimId),
-                Param("@ContractorId", SqlDbType.Int, scopeContractorId),
+                .. ScopeParams(scope),
             ];
 
             await using SqlConnection conn = new(_connectionString);
@@ -74,7 +75,7 @@ namespace RoofingCRM.DataLayer.Repository.Claims
         }
 
         public async Task<ClaimHeader?> GetHeaderForSystemAsync(int claimId, CancellationToken token) =>
-            (await GetByIdAsync(claimId, null, token))?.Claim;
+            (await GetByIdAsync(claimId, AccessScope.Unrestricted, token))?.Claim;
 
         // ---------- contractor actions ----------
 
@@ -145,36 +146,39 @@ namespace RoofingCRM.DataLayer.Repository.Claims
 
         // ---------- team actions ----------
 
-        public Task<ProcResult> AssignAsync(int claimId, int? assignedToUserId, int userId, CancellationToken token)
+        public Task<ProcResult> AssignAsync(int claimId, int? assignedToUserId, int userId, AccessScope scope, CancellationToken token)
         {
             List<SqlParameter> parameters =
             [
                 Param("@ClaimId", SqlDbType.Int, claimId),
                 Param("@AssignedToUserId", SqlDbType.Int, assignedToUserId),
                 Param("@UserId", SqlDbType.Int, userId),
+                TeamScopeParam(scope),
             ];
 
             return ExecuteStoredProcedureAsync(_connectionString, Constants.ClaimAssign, parameters, token);
         }
 
-        public Task<ProcResult> RequestInfoAsync(int claimId, int userId, string message, CancellationToken token)
+        public Task<ProcResult> RequestInfoAsync(int claimId, int userId, string message, AccessScope scope, CancellationToken token)
         {
             List<SqlParameter> parameters =
             [
                 Param("@ClaimId", SqlDbType.Int, claimId),
                 Param("@UserId", SqlDbType.Int, userId),
                 Param("@Message", SqlDbType.NVarChar, message, 2000),
+                TeamScopeParam(scope),
             ];
 
             return ExecuteStoredProcedureAsync(_connectionString, Constants.ClaimRequestInfo, parameters, token);
         }
 
-        public Task<ProcResult> SendFindingsAsync(int claimId, int userId, CancellationToken token)
+        public Task<ProcResult> SendFindingsAsync(int claimId, int userId, AccessScope scope, CancellationToken token)
         {
             List<SqlParameter> parameters =
             [
                 Param("@ClaimId", SqlDbType.Int, claimId),
                 Param("@UserId", SqlDbType.Int, userId),
+                TeamScopeParam(scope),
             ];
 
             return ExecuteStoredProcedureAsync(_connectionString, Constants.ClaimSendFindings, parameters, token);

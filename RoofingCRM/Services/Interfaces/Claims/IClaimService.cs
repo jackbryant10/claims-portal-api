@@ -1,3 +1,4 @@
+using RoofingCRM.DataLayer;
 using RoofingCRM.DataLayer.Entities.Claims;
 using RoofingCRM.DTO.Requests.Claims;
 
@@ -10,10 +11,10 @@ namespace RoofingCRM.Services.Interfaces.Claims
     public interface IClaimService
     {
         Task<List<ContractorClaimListItem>> GetListForContractorAsync(int contractorId, CancellationToken token);
-        Task<List<TeamClaimListItem>> GetListForTeamAsync(TeamClaimFilter filter, CancellationToken token);
+        Task<List<TeamClaimListItem>> GetListForTeamAsync(TeamClaimFilter filter, AccessScope scope, CancellationToken token);
 
-        /// <param name="scopeContractorId">The caller's company for contractors; null for the team.</param>
-        Task<ClaimDetail?> GetByIdAsync(int claimId, int? scopeContractorId, CancellationToken token);
+        /// <param name="scope">The caller's <see cref="AccessScope"/>, from the token.</param>
+        Task<ClaimDetail?> GetByIdAsync(int claimId, AccessScope scope, CancellationToken token);
 
         // ----- contractor -----
         Task<ServiceResult<int>> CreateAsync(int contractorId, int userId, ClaimDetailsRequestDTO request, CancellationToken token);
@@ -23,8 +24,8 @@ namespace RoofingCRM.Services.Interfaces.Claims
         Task<ServiceResult> ProvideInfoAsync(int claimId, int contractorId, int userId, string? message, CancellationToken token);
 
         // ----- team -----
-        Task<ServiceResult> AssignAsync(int claimId, int? assignedToUserId, int userId, CancellationToken token);
-        Task<ServiceResult> RequestInfoAsync(int claimId, int userId, string message, CancellationToken token);
-        Task<ServiceResult> SendFindingsAsync(int claimId, int userId, CancellationToken token);
+        Task<ServiceResult> AssignAsync(int claimId, int? assignedToUserId, int userId, AccessScope scope, CancellationToken token);
+        Task<ServiceResult> RequestInfoAsync(int claimId, int userId, string message, AccessScope scope, CancellationToken token);
+        Task<ServiceResult> SendFindingsAsync(int claimId, int userId, AccessScope scope, CancellationToken token);
     }
 }

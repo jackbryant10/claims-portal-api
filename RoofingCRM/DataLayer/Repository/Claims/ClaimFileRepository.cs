@@ -11,14 +11,14 @@ namespace RoofingCRM.DataLayer.Repository.Claims
     {
         private readonly string _connectionString = GetConnectionString(configuration);
 
-        public async Task<(ProcResult Result, int ClaimFileId)> CreateAsync(int claimId, int? scopeContractorId, int userId, byte fileTypeId,
+        public async Task<(ProcResult Result, int ClaimFileId)> CreateAsync(int claimId, AccessScope scope, int userId, byte fileTypeId,
             string originalFileName, string blobContainer, string blobName, string contentType, CancellationToken token)
         {
             SqlParameter claimFileIdOut = OutputInt("@ClaimFileId");
             List<SqlParameter> parameters =
             [
                 Param("@ClaimId", SqlDbType.Int, claimId),
-                Param("@ContractorId", SqlDbType.Int, scopeContractorId),
+                .. ScopeParams(scope),
                 Param("@UserId", SqlDbType.Int, userId),
                 Param("@FileTypeId", SqlDbType.TinyInt, fileTypeId),
                 Param("@OriginalFileName", SqlDbType.NVarChar, originalFileName, 260),
@@ -32,26 +32,26 @@ namespace RoofingCRM.DataLayer.Repository.Claims
             return (result, result == ProcResult.Ok ? (int)claimFileIdOut.Value : 0);
         }
 
-        public async Task<ClaimFile?> GetByIdAsync(int claimFileId, int claimId, int? scopeContractorId, CancellationToken token)
+        public async Task<ClaimFile?> GetByIdAsync(int claimFileId, int claimId, AccessScope scope, CancellationToken token)
         {
             List<SqlParameter> parameters =
             [
                 Param("@ClaimFileId", SqlDbType.Int, claimFileId),
                 Param("@ClaimId", SqlDbType.Int, claimId),
-                Param("@ContractorId", SqlDbType.Int, scopeContractorId),
+                .. ScopeParams(scope),
             ];
 
             var rows = await ExecuteStoredProcedureAsync(_connectionString, Constants.ClaimFileGetById, parameters, MapClaimFile, token);
             return rows.FirstOrDefault();
         }
 
-        public Task<ProcResult> MarkUploadedAsync(int claimFileId, int claimId, int? scopeContractorId, int userId, long sizeBytes, CancellationToken token)
+        public Task<ProcResult> MarkUploadedAsync(int claimFileId, int claimId, AccessScope scope, int userId, long sizeBytes, CancellationToken token)
         {
             List<SqlParameter> parameters =
             [
                 Param("@ClaimFileId", SqlDbType.Int, claimFileId),
                 Param("@ClaimId", SqlDbType.Int, claimId),
-                Param("@ContractorId", SqlDbType.Int, scopeContractorId),
+                .. ScopeParams(scope),
                 Param("@UserId", SqlDbType.Int, userId),
                 Param("@SizeBytes", SqlDbType.BigInt, sizeBytes),
             ];

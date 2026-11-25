@@ -4,6 +4,8 @@ GO
 
 /* ============================================================
    Procs used by both views. @ContractorId = NULL means a team user.
+   @TeamScopeUserId (no default): a Reviewer's UserId limits the team view
+   to the companies they manage; NULL for admins and contractors.
    ============================================================ */
 
 /*
@@ -15,8 +17,9 @@ GO
    4. events   - contractor: IsInternal = 0 only
 */
 CREATE OR ALTER PROCEDURE dbo.ClaimGetById
-    @ClaimId      INT,
-    @ContractorId INT = NULL
+    @ClaimId         INT,
+    @ContractorId    INT = NULL,
+    @TeamScopeUserId INT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -27,7 +30,9 @@ BEGIN
     FROM dbo.Claim
     WHERE ClaimId = @ClaimId AND IsDeleted = 0
       AND (@ContractorId IS NULL OR ContractorId = @ContractorId)
-      AND (@ContractorId IS NOT NULL OR StatusId > 1);
+      AND (@ContractorId IS NOT NULL OR StatusId > 1)
+      AND (@TeamScopeUserId IS NULL OR ContractorId IN
+            (SELECT ContractorId FROM dbo.Contractor WHERE AccountManagerUserId = @TeamScopeUserId));
 
     IF @StatusId IS NULL RETURN 1;
 

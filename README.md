@@ -48,7 +48,17 @@ cd RoofingCRM && dotnet run --launch-profile http    # http://localhost:5111, Op
 
 **Signing in locally.** You don't need Auth0 yet. In Development, send the header `X-Dev-User: contractor` (or `contractor2`, `reviewer`, `admin`) to act as a seeded sample user. The personas live under `DevAuth` in `appsettings.Development.json`. `RoofingCRM.http` has ready-made requests. Outside Development, only Auth0 JWTs are accepted (`Auth0:Domain`, `Auth0:Audience`, `Auth0:ClaimNamespace`).
 
-**How a request is handled.** Authentication runs first. `CurrentUserMiddleware` then calls `AppUserUpsert` (cached for 5 minutes) and attaches a `CurrentUser`, and endpoints take that `CurrentUser` as a parameter. Contractor-reachable procs get `user.Scope` (the company id from the token, or NULL for the team). They never get an id from the request. Proc return codes map to 404 / 409 / 400 problem responses.
+**How a request is handled.** Authentication runs first. `CurrentUserMiddleware` then calls `AppUserUpsert` (cached for 5 minutes) and attaches a `CurrentUser`, and endpoints take that `CurrentUser` as a parameter. Every repository call a user can reach gets `CurrentUser.Access`, an `AccessScope` built from the token and never from the request. The procs receive it as `@ContractorId` and `@TeamScopeUserId`, and anything outside it answers 404. Proc return codes map to 404 / 409 / 400 problem responses.
+
+**Who sees what.** Each contractor company has an account manager (`Contractor.AccountManagerUserId`), a Reviewer or Admin.
+
+| Role | Sees |
+|---|---|
+| Contractor | Their own company's claims |
+| Reviewer | Only the companies they manage, and those companies' claims, files and findings |
+| Admin | Everything, including unassigned companies (which only admins can see) |
+
+`@TeamScopeUserId` has no default in the procs, so a call that leaves it out fails instead of showing everything. A claim can be assigned only to someone who can see it: an admin, or the company's account manager. New-claim emails go to the account manager, or to `Notifications:TeamEmail` when the company is unassigned.
 
 | Area | Routes |
 |---|---|
@@ -57,7 +67,16 @@ cd RoofingCRM && dotnet run --launch-profile http    # http://localhost:5111, Op
 | Contractor actions | `POST /api/claims`, `PUT/DELETE /api/claims/{id}`, `POST .../submit`, `POST .../provide-info` |
 | Team actions | `POST .../assign`, `POST .../request-info`, `POST .../send-findings`, `POST/PUT/DELETE .../findings[/{findingId}]` |
 | Files | `POST .../files` → SAS upload URL, browser PUTs to blob, `POST .../files/{fileId}/complete`, `GET .../files/{fileId}/download`, `DELETE .../files/{fileId}` |
-| Contractors | `GET /api/contractors[/{id}]` (team), `POST/PUT` (admin) |
+| Contractors | `GET /api/contractors[/{id}]` (team; reviewers see only their own), `POST/PUT` (admin; `POST` accepts `accountManagerUserId`), `PUT .../{id}/account-manager { accountManagerUserId }` (admin: reassigns the company and its claims) |
+
+## Tests (`RoofingCRM.Tests/`)
+
+```bash
+docker compose up -d     # the integration tests need the local SQL Server
+dotnet test
+```
+
+The integration tests create a throwaway `RoofingClaims_Test_<guid>` database from the scripts in `SQL/`, then run the API in-process with test personas (dev sign-in). The database is dropped at the end, and your `RoofingClaims` database is never touched. They connect with the server in `appsettings.Local.json`, or with the `ROOFING_TEST_SQL` environment variable if it's set (for CI). `TeamScopingTests` checks that every team action on another reviewer's claim returns 404 and changes nothing.
 
 **Emails** are only written to the log for now (`LoggingEmailSender`). Each one is still recorded as a `TeamNotified`/`ContractorNotified` claim event.
 

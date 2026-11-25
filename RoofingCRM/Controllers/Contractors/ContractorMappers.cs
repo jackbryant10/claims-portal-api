@@ -13,6 +13,8 @@ namespace RoofingCRM.Controllers.Contractors
             Phone = e.Phone,
             IsActive = e.IsActive,
             CreatedAt = e.CreatedAt,
+            AccountManagerUserId = e.AccountManagerUserId,
+            AccountManagerName = e.AccountManagerName,
             UserCount = e.UserCount,
             ClaimCount = e.ClaimCount,
         };

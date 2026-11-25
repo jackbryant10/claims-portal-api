@@ -15,11 +15,11 @@ namespace RoofingCRM.Services.Claims
         public Task<List<ContractorClaimListItem>> GetListForContractorAsync(int contractorId, CancellationToken token) =>
             _claimRepository.GetListForContractorAsync(contractorId, token);
 
-        public Task<List<TeamClaimListItem>> GetListForTeamAsync(TeamClaimFilter filter, CancellationToken token) =>
-            _claimRepository.GetListForTeamAsync(filter, token);
+        public Task<List<TeamClaimListItem>> GetListForTeamAsync(TeamClaimFilter filter, AccessScope scope, CancellationToken token) =>
+            _claimRepository.GetListForTeamAsync(filter, scope, token);
 
-        public Task<ClaimDetail?> GetByIdAsync(int claimId, int? scopeContractorId, CancellationToken token) =>
-            _claimRepository.GetByIdAsync(claimId, scopeContractorId, token);
+        public Task<ClaimDetail?> GetByIdAsync(int claimId, AccessScope scope, CancellationToken token) =>
+            _claimRepository.GetByIdAsync(claimId, scope, token);
 
         // ---------- contractor ----------
 
@@ -76,21 +76,21 @@ namespace RoofingCRM.Services.Claims
 
         // ---------- team ----------
 
-        public async Task<ServiceResult> AssignAsync(int claimId, int? assignedToUserId, int userId, CancellationToken token)
+        public async Task<ServiceResult> AssignAsync(int claimId, int? assignedToUserId, int userId, AccessScope scope, CancellationToken token)
         {
-            var result = await _claimRepository.AssignAsync(claimId, assignedToUserId, userId, token);
+            var result = await _claimRepository.AssignAsync(claimId, assignedToUserId, userId, scope, token);
 
             return ServiceResult.From(result, result switch
             {
                 ProcResult.InvalidState => "Findings have already been sent for this claim.",
-                ProcResult.ValidationFailed => "The assignee must be an active reviewer or admin.",
+                ProcResult.ValidationFailed => "The assignee must be an active admin, or the reviewer who manages this contractor.",
                 _ => null,
             });
         }
 
-        public async Task<ServiceResult> RequestInfoAsync(int claimId, int userId, string message, CancellationToken token)
+        public async Task<ServiceResult> RequestInfoAsync(int claimId, int userId, string message, AccessScope scope, CancellationToken token)
         {
-            var result = await _claimRepository.RequestInfoAsync(claimId, userId, message, token);
+            var result = await _claimRepository.RequestInfoAsync(claimId, userId, message, scope, token);
             if (result != ProcResult.Ok)
             {
                 return ServiceResult.Fail(result, result == ProcResult.InvalidState
@@ -102,9 +102,9 @@ namespace RoofingCRM.Services.Claims
             return ServiceResult.Ok();
         }
 
-        public async Task<ServiceResult> SendFindingsAsync(int claimId, int userId, CancellationToken token)
+        public async Task<ServiceResult> SendFindingsAsync(int claimId, int userId, AccessScope scope, CancellationToken token)
         {
-            var result = await _claimRepository.SendFindingsAsync(claimId, userId, token);
+            var result = await _claimRepository.SendFindingsAsync(claimId, userId, scope, token);
             if (result != ProcResult.Ok)
             {
                 return ServiceResult.Fail(result, result switch

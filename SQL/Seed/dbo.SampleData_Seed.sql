@@ -71,3 +71,15 @@ SELECT @C2, 'StatusChanged', 2, 3, 0, @Rev1, DATEADD(HOUR, 2, SubmittedAt) FROM 
 COMMIT;
 PRINT 'Sample data inserted.';
 GO
+
+/* Account managers for the sample companies. A separate batch so it also runs on
+   databases seeded before Contractor.AccountManagerUserId existed (the batch above
+   stops early once contractors exist). Only fills in NULLs on the sample rows:
+   the sample reviewer manages Sample Roofing Co; Second Sample Roofing stays
+   unassigned, so only the sample admin sees it. */
+UPDATE k
+SET AccountManagerUserId = u.UserId
+FROM dbo.Contractor k
+JOIN dbo.AppUser u ON u.AuthId = 'auth0|sample-reviewer-1'
+WHERE k.Name = N'Sample Roofing Co' AND k.AccountManagerUserId IS NULL;
+GO

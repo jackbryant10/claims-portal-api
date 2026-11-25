@@ -7,6 +7,8 @@ GO
    Submitted, InReview or InfoRequested; frozen once FindingsSent.
    Adding the first finding to a Submitted claim moves it to InReview,
    as the mock does.
+   @TeamScopeUserId (no default): a Reviewer's UserId limits these to the
+   companies they manage; NULL for admins.
    Return codes: 0 OK, 1 NotFound, 2 InvalidState, 3 ValidationFailed
    ============================================================ */
 
@@ -24,6 +26,7 @@ CREATE OR ALTER PROCEDURE dbo.FindingCreate
     @Evidence     NVARCHAR(2000) = NULL,
     @VerifyNote   NVARCHAR(1000) = NULL,
     @Source       VARCHAR(10) = 'Manual',
+    @TeamScopeUserId INT,
     @FindingId    INT = NULL OUTPUT
 AS
 BEGIN
@@ -39,7 +42,9 @@ BEGIN
 
     SELECT @StatusId = StatusId
     FROM dbo.Claim WITH (UPDLOCK, HOLDLOCK)
-    WHERE ClaimId = @ClaimId AND IsDeleted = 0 AND StatusId > 1;
+    WHERE ClaimId = @ClaimId AND IsDeleted = 0 AND StatusId > 1
+      AND (@TeamScopeUserId IS NULL OR ContractorId IN
+            (SELECT ContractorId FROM dbo.Contractor WHERE AccountManagerUserId = @TeamScopeUserId));
 
     IF @StatusId IS NULL          BEGIN ROLLBACK; RETURN 1; END
     IF @StatusId NOT IN (2, 3, 4) BEGIN ROLLBACK; RETURN 2; END
@@ -80,7 +85,8 @@ CREATE OR ALTER PROCEDURE dbo.FindingUpdate
     @Priority     TINYINT = NULL,
     @Evidence     NVARCHAR(2000) = NULL,
     @VerifyNote   NVARCHAR(1000) = NULL,
-    @SortOrder    INT = NULL
+    @SortOrder    INT = NULL,
+    @TeamScopeUserId INT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -94,7 +100,9 @@ BEGIN
     FROM dbo.Finding f
     JOIN dbo.Claim c ON c.ClaimId = f.ClaimId
     WHERE f.FindingId = @FindingId AND f.ClaimId = @ClaimId AND f.IsDeleted = 0
-      AND c.IsDeleted = 0 AND c.StatusId > 1;
+      AND c.IsDeleted = 0 AND c.StatusId > 1
+      AND (@TeamScopeUserId IS NULL OR c.ContractorId IN
+            (SELECT ContractorId FROM dbo.Contractor WHERE AccountManagerUserId = @TeamScopeUserId));
 
     IF @StatusId IS NULL RETURN 1;
 
@@ -113,16 +121,19 @@ END
 GO
 
 CREATE OR ALTER PROCEDURE dbo.FindingDelete
-    @FindingId INT,
-    @ClaimId   INT,
-    @UserId    INT
+    @FindingId       INT,
+    @ClaimId         INT,
+    @UserId          INT,
+    @TeamScopeUserId INT
 AS
 BEGIN
     SET NOCOUNT ON;
 
     IF NOT EXISTS (SELECT 1 FROM dbo.Finding f JOIN dbo.Claim c ON c.ClaimId = f.ClaimId
                    WHERE f.FindingId = @FindingId AND f.ClaimId = @ClaimId AND f.IsDeleted = 0
-                     AND c.IsDeleted = 0 AND c.StatusId > 1)
+                     AND c.IsDeleted = 0 AND c.StatusId > 1
+                     AND (@TeamScopeUserId IS NULL OR c.ContractorId IN
+                           (SELECT ContractorId FROM dbo.Contractor WHERE AccountManagerUserId = @TeamScopeUserId)))
         RETURN 1;
 
     UPDATE f

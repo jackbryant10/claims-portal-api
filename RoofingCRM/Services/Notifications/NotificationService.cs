@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using RoofingCRM.DataLayer;
 using RoofingCRM.DataLayer.Entities.Claims;
 using RoofingCRM.DataLayer.Interfaces.Claims;
 using RoofingCRM.DataLayer.Interfaces.Contractors;
@@ -20,23 +21,29 @@ namespace RoofingCRM.Services.Notifications
         private readonly NotificationOptions _options = options.Value;
         private readonly ILogger<NotificationService> _logger = logger;
 
+        /// <summary>
+        /// Tells the team member who manages the company. An unassigned company only admins can see, so
+        /// that goes to the shared team inbox instead.
+        /// </summary>
         public Task ClaimSubmittedAsync(int claimId, int actorUserId, CancellationToken token) => SafeAsync(claimId, async () =>
         {
-            if (string.IsNullOrWhiteSpace(_options.TeamEmail))
-            {
-                return;
-            }
-
             var claim = await _claimRepository.GetHeaderForSystemAsync(claimId, token);
             if (claim is null)
             {
                 return;
             }
 
-            await _emailSender.SendAsync(_options.TeamEmail,
+            var contractor = await _contractorRepository.GetByIdAsync(claim.ContractorId, AccessScope.Unrestricted, token);
+            var to = !string.IsNullOrWhiteSpace(contractor?.AccountManagerEmail) ? contractor.AccountManagerEmail : _options.TeamEmail;
+            if (string.IsNullOrWhiteSpace(to))
+            {
+                return;
+            }
+
+            await _emailSender.SendAsync(to,
                 $"New claim: {claim.HomeownerName} ({claim.ClaimNumber})",
-                $"{claim.ContractorName} submitted a claim for review.\n{_options.AppBaseUrl}/claims/{claimId}", token);
-            await _claimRepository.CreateEventAsync(claimId, "TeamNotified", _options.TeamEmail, isInternal: true, actorUserId, token);
+                $"{claim.ContractorName} submitted a claim for review.\n{_options.AppBaseUrl}/review/{claimId}", token);
+            await _claimRepository.CreateEventAsync(claimId, "TeamNotified", to, isInternal: true, actorUserId, token);
         });
 
         public Task InfoRequestedAsync(int claimId, string message, int actorUserId, CancellationToken token) =>
@@ -58,7 +65,7 @@ namespace RoofingCRM.Services.Notifications
                 return;
             }
 
-            var contractor = await _contractorRepository.GetByIdAsync(claim.ContractorId, token);
+            var contractor = await _contractorRepository.GetByIdAsync(claim.ContractorId, AccessScope.Unrestricted, token);
             if (string.IsNullOrWhiteSpace(contractor?.Email))
             {
                 return;

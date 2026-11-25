@@ -90,3 +90,6 @@ app.MapHealthChecks("/health").AllowAnonymous();
 app.MapControllers();
 
 app.Run();
+
+/// <summary>Lets RoofingCRM.Tests start the API in-process (WebApplicationFactory&lt;Program&gt;).</summary>
+public partial class Program;

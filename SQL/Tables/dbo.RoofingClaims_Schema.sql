@@ -26,6 +26,13 @@
    until the claim is FindingsSent, and never see ClaimEvent rows with
    IsInternal = 1.
 
+   Every proc the team can reach also takes @TeamScopeUserId, with NO default
+   so a caller cannot forget it. A Reviewer passes their own UserId and sees
+   only the companies they manage (Contractor.AccountManagerUserId); anything
+   else answers 1 NotFound, exactly like another company's claim does for a
+   contractor. Admins (and contractors, who are scoped by @ContractorId) pass
+   NULL. Unassigned companies are therefore visible to admins only.
+
    STATUS FLOW (dbo.ClaimStatus)
    -----------------------------
      1 Draft         contractor is still uploading files; invisible to the team
@@ -116,6 +123,28 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AppUser_Contractor')
 CREATE INDEX IX_AppUser_Contractor ON dbo.AppUser(ContractorId) WHERE ContractorId IS NOT NULL;
+GO
+
+-- ============ Contractor -> account manager ============
+/*
+ The team member (Reviewer or Admin) who looks after a contractor company. See
+ SCOPING above. Added here rather than in CREATE TABLE dbo.Contractor because it
+ references dbo.AppUser, and so existing databases pick it up on re-run.
+ ContractorCreate / ContractorSetAccountManager check the user is an active team
+ member; a CHECK constraint cannot look at another table.
+*/
+IF COL_LENGTH('dbo.Contractor', 'AccountManagerUserId') IS NULL
+    ALTER TABLE dbo.Contractor ADD AccountManagerUserId INT NULL;
+GO
+
+IF OBJECT_ID('dbo.FK_Contractor_AccountManager', 'F') IS NULL
+    ALTER TABLE dbo.Contractor ADD CONSTRAINT FK_Contractor_AccountManager
+        FOREIGN KEY (AccountManagerUserId) REFERENCES dbo.AppUser(UserId);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Contractor_AccountManager')
+CREATE INDEX IX_Contractor_AccountManager ON dbo.Contractor(AccountManagerUserId)
+WHERE AccountManagerUserId IS NOT NULL;
 GO
 
 -- ============ Claim ============

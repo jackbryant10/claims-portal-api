@@ -39,5 +39,6 @@ namespace RoofingCRM.DataLayer.Repository
         public const string ContractorGetById = "dbo.ContractorGetById";
         public const string ContractorCreate = "dbo.ContractorCreate";
         public const string ContractorUpdate = "dbo.ContractorUpdate";
+        public const string ContractorSetAccountManager = "dbo.ContractorSetAccountManager";
     }
 }

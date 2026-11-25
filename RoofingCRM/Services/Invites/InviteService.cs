@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using RoofingCRM.Auth;
+using RoofingCRM.DataLayer;
 using RoofingCRM.DataLayer.Entities.Contractors;
 using RoofingCRM.DataLayer.Interfaces.Contractors;
 using RoofingCRM.DTO.Requests.Invites;
@@ -32,7 +33,7 @@ namespace RoofingCRM.Services.Invites
             Contractor? company = null;
             if (request.Role == Roles.Contractor)
             {
-                company = await _contractorRepository.GetByIdAsync(request.ContractorId!.Value, token);
+                company = await _contractorRepository.GetByIdAsync(request.ContractorId!.Value, AccessScope.Unrestricted, token);
                 if (company is not { IsActive: true })
                 {
                     return InviteResult.Fail(InviteOutcome.InvalidContractor, "Contractor not found or inactive.");
