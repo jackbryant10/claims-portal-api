@@ -69,6 +69,47 @@ cd RoofingCRM && dotnet run --launch-profile http    # http://localhost:5111, Op
 | Files | `POST .../files` → SAS upload URL, browser PUTs to blob, `POST .../files/{fileId}/complete`, `GET .../files/{fileId}/download`, `DELETE .../files/{fileId}` |
 | Contractors | `GET /api/contractors[/{id}]` (team; reviewers see only their own), `POST/PUT` (admin; `POST` accepts `accountManagerUserId`), `PUT .../{id}/account-manager { accountManagerUserId }` (admin: reassigns the company and its claims) |
 
+| Invites | `GET/POST /api/invites`, `POST .../{id}/resend`, `DELETE .../{id}` (team, scoped); `POST /api/invites/lookup` (anonymous), `POST /api/invites/redeem` (signed in, no role needed) |
+
+## Signing up (invites)
+
+Contractors can't sign up on their own. A team member invites them, and the invite decides their company and who manages it.
+
+1. **A team member invites.** `POST /api/invites { email, name, contractorId | companyName }`:
+   - `contractorId` adds the person to an existing company.
+   - `companyName` creates a new company, managed by the reviewer who sent the invite. An admin can pick the manager with `accountManagerUserId`.
+   - Reviewers can only invite into companies they manage. Admins can also invite team members with `role: "Reviewer"` or `"Admin"`.
+
+   The API stores the invite (only a SHA-256 hash of the token) and emails `{Notifications:AppBaseUrl}/join?invite=<token>`. The response also includes the link (`inviteUrl`) and whether the email went out (`emailSent`), so the team member can send it another way. Links last `Invitations:LinkDays` (7) days. Each address can have only one open invite, and none if it already has an account. `resend` issues a new link (the old one stops working), and `DELETE` revokes the invite.
+2. **The invitee opens the link.** The web app's `/join` page calls `POST /api/invites/lookup { token }` (anonymous) to show who invited them and to which company. It then sends them to Auth0's sign-up screen with their email filled in.
+3. **The invitee signs up, then redeems the invite.** Their first token has no role, so `CurrentUserMiddleware` blocks every endpoint except `POST /api/invites/redeem { token }` (`[AllowUnprovisionedUser]`).
+   - The API looks the user up in Auth0. They must have no role yet, and their email must match the invite.
+   - It marks the invite as used, then writes `role` and `contractorId` into their Auth0 `app_metadata` and marks their email verified.
+   - If the Auth0 call fails, the invite is released so the same link can be retried.
+   - The web app then fetches a fresh access token, which carries the new claims.
+
+Nothing is created in Auth0 until step 3. Someone who signs up without an invite only ever sees the "not set up" message.
+
+### Auth0 setup for sign-up
+
+1. **Post-login Action:** deploy [`Auth0/post-login-action.js`](Auth0/post-login-action.js). It copies `role`, `contractorId`, `email` and `name` into the access token. Setup steps are at the top of the file.
+2. **Database connection:** turn sign-ups **on**. Invitees create their own account on the Auth0 sign-up screen.
+3. **Machine-to-Machine app:** authorise it for the Management API with the scopes **`read:users`** and **`update:users`**. Put its credentials in `Auth0:Management:ClientId` and `ClientSecret` in `appsettings.Local.json`. Without them, redeem returns 503. The old invite flow's scopes (`create:users`, `create:user_tickets`) can be removed.
+
+## Emails
+
+Emails go out over SMTP when `Email:SmtpHost` is set: invites, new-claim notices to the account manager, info requests and findings. This works with any provider (SendGrid, Microsoft 365, Azure Communication Services and others). Keep `SmtpPassword` in `appsettings.Local.json` or a secret store. Without a host, emails are only written to the log. Notification emails are recorded as `TeamNotified`/`ContractorNotified` claim events, and a failed email never fails the request.
+
+To see emails locally, start Mailpit and point the API at it in `appsettings.Local.json`. The inbox is at <http://localhost:8025>.
+
+```bash
+docker compose --profile mail up -d
+```
+
+```json
+"Email": { "SmtpHost": "localhost", "SmtpPort": 1025, "SmtpSecurity": "None" }
+```
+
 ## Tests (`RoofingCRM.Tests/`)
 
 ```bash
@@ -76,8 +117,7 @@ docker compose up -d     # the integration tests need the local SQL Server
 dotnet test
 ```
 
-The integration tests create a throwaway `RoofingClaims_Test_<guid>` database from the scripts in `SQL/`, then run the API in-process with test personas (dev sign-in). The database is dropped at the end, and your `RoofingClaims` database is never touched. They connect with the server in `appsettings.Local.json`, or with the `ROOFING_TEST_SQL` environment variable if it's set (for CI). `TeamScopingTests` checks that every team action on another reviewer's claim returns 404 and changes nothing.
+The integration tests create a throwaway `RoofingClaims_Test_<guid>` database from the scripts in `SQL/`, then run the API in-process with test personas (dev sign-in). Auth0 and email are faked. The database is dropped at the end, and your `RoofingClaims` database is never touched. They connect with the server in `appsettings.Local.json`, or with the `ROOFING_TEST_SQL` environment variable if it's set (for CI).
 
-**Emails** are only written to the log for now (`LoggingEmailSender`). Each one is still recorded as a `TeamNotified`/`ContractorNotified` claim event.
-
-**Inviting users** (Admin only). `POST /api/invites { email, name, role, contractorId }` creates the Auth0 user with `role`/`contractorId` already in `app_metadata` and gets the user a link to set their own password. With `Auth0:Management:SendInvitesVia` = `Auth0` (the default for now), Auth0 sends its standard change-password email through its built-in provider. That provider is for testing only, so set up a real provider before onboarding real users, and it needs `Auth0:ClientId` (the SPA app). With `App`, the API creates a 7-day link and sends its own invite email. `POST /api/invites/resend { email }` sends a fresh link. The feature needs a Machine-to-Machine app in Auth0 with the Management API scopes `create:users`, `read:users` and `create:user_tickets`, configured as `Auth0:Management:ClientId` and `ClientSecret` in `appsettings.Local.json`. Without them the endpoint returns 503.
+- `TeamScopingTests` checks that every team action on another reviewer's claim returns 404 and changes nothing.
+- `InviteTests` covers the whole sign-up flow and its rules.

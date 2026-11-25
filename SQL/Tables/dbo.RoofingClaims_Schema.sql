@@ -330,3 +330,48 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ClaimEvent_Claim')
 CREATE INDEX IX_ClaimEvent_Claim ON dbo.ClaimEvent(ClaimId, CreatedAt)
 INCLUDE (EventType, FromStatusId, ToStatusId, IsInternal, ActorUserId);
 GO
+
+-- ============ Invitation (sign-up invites) ============
+/*
+ A team member invites someone by email; they sign up in Auth0 and the API then
+ redeems the invite, writing role/contractorId into their Auth0 app_metadata.
+ The raw token only exists in the emailed link: we store its SHA-256.
+ Role Contractor needs a ContractorId (the company they join); Reviewer/Admin
+ invites (admin only) have none, and only admins can see them.
+ Open = RedeemedAt and RevokedAt are NULL. Usable = open and ExpiresAt in the
+ future. RedeemedByAuthId is the Auth0 "sub" that used it: dbo.AppUser may not
+ have a row for them yet. Email is stored lower-case.
+*/
+IF OBJECT_ID('dbo.Invitation', 'U') IS NULL
+CREATE TABLE dbo.Invitation
+(
+    InvitationId     INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Invitation PRIMARY KEY,
+    TokenHash        BINARY(32)    NOT NULL CONSTRAINT UX_Invitation_TokenHash UNIQUE,
+    Email            NVARCHAR(256) NOT NULL,
+    Name             NVARCHAR(200) NULL,
+    Role             VARCHAR(20)   NOT NULL,
+    ContractorId     INT NULL,
+    InvitedByUserId  INT NOT NULL,
+    CreatedAt        DATETIME2(3)  NOT NULL CONSTRAINT DF_Invitation_CreatedAt DEFAULT SYSUTCDATETIME(),
+    ExpiresAt        DATETIME2(3)  NOT NULL,
+    RedeemedAt       DATETIME2(3)  NULL,
+    RedeemedByAuthId VARCHAR(100)  NULL,
+    RevokedAt        DATETIME2(3)  NULL,
+    RevokedByUserId  INT NULL,
+
+    CONSTRAINT FK_Invitation_Contractor FOREIGN KEY (ContractorId)    REFERENCES dbo.Contractor(ContractorId),
+    CONSTRAINT FK_Invitation_InvitedBy  FOREIGN KEY (InvitedByUserId) REFERENCES dbo.AppUser(UserId),
+    CONSTRAINT FK_Invitation_RevokedBy  FOREIGN KEY (RevokedByUserId) REFERENCES dbo.AppUser(UserId),
+    CONSTRAINT CK_Invitation_Role CHECK (Role IN ('Contractor', 'Reviewer', 'Admin')),
+    CONSTRAINT CK_Invitation_ContractorScope CHECK (
+        (Role = 'Contractor' AND ContractorId IS NOT NULL) OR
+        (Role <> 'Contractor' AND ContractorId IS NULL))
+);
+GO
+
+-- open invites by email (one usable invite per address) and by company (team list)
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Invitation_Open')
+CREATE INDEX IX_Invitation_Open ON dbo.Invitation(Email)
+INCLUDE (ContractorId, ExpiresAt)
+WHERE RedeemedAt IS NULL AND RevokedAt IS NULL;
+GO

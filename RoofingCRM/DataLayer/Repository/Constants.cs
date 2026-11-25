@@ -40,5 +40,15 @@ namespace RoofingCRM.DataLayer.Repository
         public const string ContractorCreate = "dbo.ContractorCreate";
         public const string ContractorUpdate = "dbo.ContractorUpdate";
         public const string ContractorSetAccountManager = "dbo.ContractorSetAccountManager";
+
+        // ----- Invitation -----
+        public const string InvitationCreate = "dbo.InvitationCreate";
+        public const string InvitationGetOpen = "dbo.InvitationGetOpen";
+        public const string InvitationGetById = "dbo.InvitationGetById";
+        public const string InvitationGetUsableByToken = "dbo.InvitationGetUsableByToken";
+        public const string InvitationRefresh = "dbo.InvitationRefresh";
+        public const string InvitationRevoke = "dbo.InvitationRevoke";
+        public const string InvitationClaim = "dbo.InvitationClaim";
+        public const string InvitationRelease = "dbo.InvitationRelease";
     }
 }

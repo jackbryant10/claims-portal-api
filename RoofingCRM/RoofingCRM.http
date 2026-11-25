@@ -76,3 +76,22 @@ X-Dev-User: admin
 Content-Type: application/json
 
 { "accountManagerUserId": 2 }
+
+### ---------- invites ----------
+### Invite a contractor with a new company (managed by the inviting reviewer). The response has
+### inviteUrl; the email goes to the API log (or Mailpit, see README).
+POST {{host}}/api/invites
+X-Dev-User: reviewer
+Content-Type: application/json
+
+{ "email": "new.contractor@example.com", "name": "New Contractor", "companyName": "New Roofing LLC" }
+
+###
+GET {{host}}/api/invites
+X-Dev-User: reviewer
+
+### What the join page shows. Paste the token from inviteUrl. No sign-in.
+POST {{host}}/api/invites/lookup
+Content-Type: application/json
+
+{ "token": "paste-token-here" }

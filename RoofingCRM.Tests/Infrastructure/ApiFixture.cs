@@ -1,8 +1,13 @@
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using RoofingCRM.Auth;
+using RoofingCRM.Infrastructure.Notifications;
 
 namespace RoofingCRM.Tests.Infrastructure;
 
@@ -20,9 +25,18 @@ public sealed class ApiFixture : IAsyncLifetime
     public const string ContractorA = "test-contractor-a";
     public const string ContractorB = "test-contractor-b";
 
+    /// <summary>
+    /// Signed up in Auth0 but no role yet (no app_metadata), as right after sign-up. Each test that
+    /// redeems takes its own one; their Auth0 records live in <see cref="Identity"/>.
+    /// </summary>
+    public static readonly string[] NewUsers = ["test-new-1", "test-new-2", "test-new-3", "test-new-4", "test-new-5", "test-new-6"];
+
     private WebApplicationFactory<Program>? _factory;
 
     public TestDatabase Db { get; private set; } = null!;
+
+    public FakeIdentityAdmin Identity { get; } = new();
+    public FakeEmailSender Email { get; } = new();
 
     public int ReviewerAId { get; private set; }
     public int ReviewerBId { get; private set; }
@@ -58,14 +72,29 @@ public sealed class ApiFixture : IAsyncLifetime
             .. DevUser(Admin, "Admin"),
             .. DevUser(ContractorA, "Contractor", AlphaId),
             .. DevUser(ContractorB, "Contractor", BravoId),
+            .. NewUsers.SelectMany(u => DevUser(u, "")),
         ];
 
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment(Environments.Development);   // DevAuth only works in Development
             b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(settings));
+            b.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IIdentityAdmin>();
+                services.AddSingleton<IIdentityAdmin>(Identity);
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(Email);
+            });
         });
     }
+
+    /// <summary>The "sub" a dev user signs in with.</summary>
+    public static string AuthId(string key) => $"test|{key}";
+
+    /// <summary>Puts a signed-up-but-not-set-up user into the fake Auth0 with the given email.</summary>
+    public void SignedUp(string newUser, string email, bool emailVerified = false) =>
+        Identity.Users[AuthId(newUser)] = new IdentityUser(AuthId(newUser), email, emailVerified, Role: null);
 
     public async Task DisposeAsync()
     {
@@ -133,7 +162,6 @@ public sealed class ApiFixture : IAsyncLifetime
             ("@AuthId", AuthId(key)), ("@Email", $"{key}@example.test"), ("@Name", name), ("@Role", role),
             ("@ContractorId", contractorId));
 
-    private static string AuthId(string key) => $"test|{key}";
 
     private static IEnumerable<KeyValuePair<string, string?>> DevUser(string key, string role, int? contractorId = null)
     {

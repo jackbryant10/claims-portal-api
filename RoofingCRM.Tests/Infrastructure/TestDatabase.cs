@@ -106,14 +106,16 @@ public sealed partial class TestDatabase : IAsyncDisposable
                 "ROOFING_TEST_SQL or put ConnectionStrings:SqlServer in RoofingCRM/appsettings.Local.json (see README).");
     }
 
+    /// <summary>The repository folder, recorded at build time (see RoofingCRM.Tests.csproj).</summary>
     internal static string RepoRoot()
     {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "RoofingCRM.sln")))
-                return dir.FullName;
-        }
-        throw new InvalidOperationException("Could not find RoofingCRM.sln above the test output folder.");
+        var root = typeof(TestDatabase).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "RepoRoot")?.Value;
+
+        return root is not null && File.Exists(Path.Combine(root, "RoofingCRM.sln"))
+            ? root
+            : throw new InvalidOperationException($"RoofingCRM.sln not found in the recorded repo root '{root}'.");
     }
 
     /// <summary>sqlcmd's batch separator: GO alone on a line.</summary>
