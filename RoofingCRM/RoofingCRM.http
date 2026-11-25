@@ -1,0 +1,70 @@
+### Local requests. Dev sign-in: X-Dev-User = contractor | contractor2 | reviewer | admin
+### (DevAuth in appsettings.Development.json; works only in Development)
+@host = http://localhost:5111
+@claimId = 1000
+
+GET {{host}}/health
+
+###
+GET {{host}}/api/me
+X-Dev-User: contractor
+
+### ---------- contractor ----------
+GET {{host}}/api/claims
+X-Dev-User: contractor
+
+###
+POST {{host}}/api/claims
+X-Dev-User: contractor
+Content-Type: application/json
+
+{ "homeownerName": "Jane Homeowner", "claimNumber": "CLM-123", "insuranceCarrier": "Acme Mutual" }
+
+### Step 1 of upload: returns uploadUrl. PUT the file there with header x-ms-blob-type: BlockBlob,
+### then call /complete. fileTypeId: 1 Eagle report, 2 estimate, 3 photo, 4 supporting
+POST {{host}}/api/claims/{{claimId}}/files
+X-Dev-User: contractor
+Content-Type: application/json
+
+{ "fileTypeId": 3, "fileName": "north-slope.jpg", "contentType": "image/jpeg" }
+
+###
+POST {{host}}/api/claims/{{claimId}}/submit
+X-Dev-User: contractor
+
+### ---------- team ----------
+GET {{host}}/api/claims?statusId=2&search=
+X-Dev-User: reviewer
+
+###
+GET {{host}}/api/claims/{{claimId}}
+X-Dev-User: reviewer
+
+###
+POST {{host}}/api/claims/{{claimId}}/assign
+X-Dev-User: reviewer
+Content-Type: application/json
+
+{ "assignedToUserId": 2 }
+
+###
+POST {{host}}/api/claims/{{claimId}}/findings
+X-Dev-User: reviewer
+Content-Type: application/json
+
+{ "description": "Drip edge missing from estimate", "amount": 412.50, "itemType": "missing", "priority": 2 }
+
+###
+POST {{host}}/api/claims/{{claimId}}/request-info
+X-Dev-User: reviewer
+Content-Type: application/json
+
+{ "message": "Please add a photo of the north slope." }
+
+###
+POST {{host}}/api/claims/{{claimId}}/send-findings
+X-Dev-User: reviewer
+
+### ---------- admin ----------
+GET {{host}}/api/contractors?includeInactive=true
+X-Dev-User: admin

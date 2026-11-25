@@ -1,0 +1,59 @@
+# Local development stack: SQL Server + Azurite (Azure Storage emulator). No cloud cost.
+#
+#   docker compose up -d          start everything; db-init creates/updates the database and exits
+#   docker compose run --rm db-init   re-run the SQL scripts after changing them (idempotent)
+#   docker compose down -v        stop and DELETE all local data (SQL + blobs)
+#
+# Secrets come from .env (gitignored). Copy .env.example to .env first.
+name: roofing-crm
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+    ports:
+      - "${SQL_PORT:-1433}:1433"
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -b -Q \"SELECT 1\" || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  # One-shot job: runs SQL/init-db.sh against sqlserver, then exits.
+  # Uses the same image only because it already ships sqlcmd.
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      SQL_HOST: sqlserver
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:-RoofingClaims}
+      SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-true}
+    volumes:
+      - ./SQL:/sql:ro
+    entrypoint: ["/bin/bash", "/sql/init-db.sh"]
+    restart: "no"
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    command: >
+      azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0
+      --location /data --loose --skipApiVersionCheck
+    ports:
+      - "10000:10000"   # blob
+      - "10001:10001"   # queue
+      - "10002:10002"   # table
+    volumes:
+      - azuritedata:/data
+
+volumes:
+  sqldata:
+  azuritedata:
