@@ -58,7 +58,7 @@ namespace RoofingCRM.Services.Claims
                 return ServiceResult.Fail(result, result switch
                 {
                     ProcResult.InvalidState => "This claim has already been submitted.",
-                    ProcResult.ValidationFailed => "Upload the Eagle report, the insurance estimate and at least one photo before submitting.",
+                    ProcResult.ValidationFailed => "Upload the insurance estimate and at least one photo before submitting.",
                     _ => null,
                 });
             }

@@ -29,6 +29,10 @@ namespace RoofingCRM.DataLayer.Repository
         public const string ClaimFileMarkUploaded = "dbo.ClaimFileMarkUploaded";
         public const string ClaimFileDelete = "dbo.ClaimFileDelete";
 
+        // ----- ClaimLink -----
+        public const string ClaimLinkCreate = "dbo.ClaimLinkCreate";
+        public const string ClaimLinkDelete = "dbo.ClaimLinkDelete";
+
         // ----- Finding -----
         public const string FindingCreate = "dbo.FindingCreate";
         public const string FindingUpdate = "dbo.FindingUpdate";

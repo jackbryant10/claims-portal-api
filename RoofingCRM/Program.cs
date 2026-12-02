@@ -55,6 +55,7 @@ services.AddScoped<IAppUserRepository, AppUserRepository>();
 services.AddScoped<IClaimRepository, ClaimRepository>();
 services.AddScoped<IClaimFileRepository, ClaimFileRepository>();
 services.AddScoped<IFindingRepository, FindingRepository>();
+services.AddScoped<IClaimLinkRepository, ClaimLinkRepository>();
 services.AddScoped<IContractorRepository, ContractorRepository>();
 services.AddScoped<IInvitationRepository, InvitationRepository>();
 

@@ -10,11 +10,12 @@ GO
 
 /*
  Claim detail. Returns 1 with NO result sets when the claim does not exist or
- is not visible to the caller. Otherwise four result sets, in this order:
+ is not visible to the caller. Otherwise five result sets, in this order:
    1. header (one row)
    2. files (uploaded, not deleted)
    3. findings - team: always; contractor: only once StatusId = 5
    4. events   - contractor: IsInternal = 0 only
+   5. links    (not deleted)
 */
 CREATE OR ALTER PROCEDURE dbo.ClaimGetById
     @ClaimId         INT,
@@ -79,6 +80,13 @@ BEGIN
     LEFT JOIN dbo.AppUser u ON u.UserId = e.ActorUserId
     WHERE e.ClaimId = @ClaimId AND (@ContractorId IS NULL OR e.IsInternal = 0)
     ORDER BY e.CreatedAt, e.ClaimEventId;
+
+    -- 5. links
+    SELECT l.ClaimLinkId, l.Url, l.Label, l.CreatedAt, u.DisplayName AS AddedByName
+    FROM dbo.ClaimLink l
+    JOIN dbo.AppUser u ON u.UserId = l.AddedByUserId
+    WHERE l.ClaimId = @ClaimId AND l.IsDeleted = 0
+    ORDER BY l.CreatedAt, l.ClaimLinkId;
 
     RETURN 0;
 END

@@ -93,7 +93,7 @@ namespace RoofingCRM.Controllers.Claims
 
         [HttpPost("{claimId:int}/submit")]
         [Authorize(Policy = Policies.Contractor)]
-        [EndpointSummary("Draft -> Submitted. Needs an Eagle report, an estimate and at least one photo.")]
+        [EndpointSummary("Draft -> Submitted. Needs an estimate and at least one photo; the Eagle report and links are optional.")]
         public async Task<ActionResult> Submit([FromRoute, Required] int claimId, CancellationToken token) =>
             NoContentOrProblem(await _claimService.SubmitAsync(claimId, ContractorId, UserId, token));
 

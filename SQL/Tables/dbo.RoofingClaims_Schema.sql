@@ -245,6 +245,37 @@ CREATE UNIQUE INDEX UX_ClaimFile_SingleType ON dbo.ClaimFile(ClaimId, FileTypeId
 WHERE IsDeleted = 0 AND IsUploaded = 1 AND FileTypeId IN (1, 2);
 GO
 
+-- ============ ClaimLink ============
+/*
+ A web link the contractor attaches as well as files: a PDF, folder or photo
+ album hosted elsewhere (Google Drive, Dropbox, EagleView, ...). We store the
+ address only and never fetch it. The API accepts http/https only.
+ Links are supporting material: they don't count toward ClaimSubmit's
+ required files. Contractors change them while the claim is Draft or
+ InfoRequested, like files.
+*/
+IF OBJECT_ID('dbo.ClaimLink', 'U') IS NULL
+CREATE TABLE dbo.ClaimLink
+(
+    ClaimLinkId   INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ClaimLink PRIMARY KEY,
+    ClaimId       INT NOT NULL,
+    Url           NVARCHAR(2000) NOT NULL,
+    Label         NVARCHAR(200)  NULL,      -- e.g. "Eagle report", "Drone photos"
+    AddedByUserId INT NOT NULL,
+    CreatedAt     DATETIME2(3) NOT NULL CONSTRAINT DF_ClaimLink_CreatedAt DEFAULT SYSUTCDATETIME(),
+    IsDeleted     BIT NOT NULL CONSTRAINT DF_ClaimLink_IsDeleted DEFAULT (0),
+
+    CONSTRAINT FK_ClaimLink_Claim   FOREIGN KEY (ClaimId)       REFERENCES dbo.Claim(ClaimId),
+    CONSTRAINT FK_ClaimLink_AddedBy FOREIGN KEY (AddedByUserId) REFERENCES dbo.AppUser(UserId)
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ClaimLink_Claim')
+CREATE INDEX IX_ClaimLink_Claim ON dbo.ClaimLink(ClaimId, CreatedAt)
+INCLUDE (Url, Label, AddedByUserId)
+WHERE IsDeleted = 0;
+GO
+
 -- ============ Finding ============
 /*
  One line of the savings review. Description and Amount are what the mock
@@ -301,8 +332,9 @@ GO
 -- ============ ClaimEvent (audit trail + contractor timeline + info requests) ============
 /*
  Append-only. EventType values:
-   Created, Submitted, FileUploaded, FileRemoved, Assigned, StatusChanged,
-   InfoRequested, InfoProvided, FindingsSent, TeamNotified, ContractorNotified
+   Created, Submitted, FileUploaded, FileRemoved, LinkAdded, LinkRemoved,
+   Assigned, StatusChanged, InfoRequested, InfoProvided, FindingsSent,
+   TeamNotified, ContractorNotified
  Message carries free text (the info request, the contractor's reply).
  IsInternal = 1 rows (Assigned, TeamNotified, ...) are never shown to contractors.
 */

@@ -64,6 +64,8 @@ namespace RoofingCRM.DataLayer.Repository.Claims
             var findings = await ReadAllAsync(reader, MapFinding, token);
             await reader.NextResultAsync(token);
             var events = await ReadAllAsync(reader, MapEvent, token);
+            await reader.NextResultAsync(token);
+            var links = await ReadAllAsync(reader, MapLink, token);
 
             return new ClaimDetail
             {
@@ -71,6 +73,7 @@ namespace RoofingCRM.DataLayer.Repository.Claims
                 Files = files,
                 Findings = findings,
                 Events = events,
+                Links = links,
             };
         }
 
@@ -311,6 +314,15 @@ namespace RoofingCRM.DataLayer.Repository.Claims
             IsInternal = r.ReadValue<bool>("IsInternal"),
             CreatedAt = r.ReadValue<DateTime>("CreatedAt"),
             ActorName = r.ReadValue<string?>("ActorName"),
+        };
+
+        private static ClaimLinkItem MapLink(SqlDataReader r) => new()
+        {
+            ClaimLinkId = r.ReadValue<int>("ClaimLinkId"),
+            Url = r.ReadString("Url"),
+            Label = r.ReadValue<string?>("Label"),
+            CreatedAt = r.ReadValue<DateTime>("CreatedAt"),
+            AddedByName = r.ReadValue<string?>("AddedByName"),
         };
     }
 }

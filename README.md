@@ -1,6 +1,9 @@
 # Roofing Claims API
 
-ASP.NET Core API for the roofing claims portal. Contractors upload claims (an Eagle report, the carrier estimate and photos), and our review team sends back the items that are missing or underpriced.
+ASP.NET Core API for the roofing claims portal. Contractors upload claims and our review team sends back the items that are missing or underpriced.
+
+- **Required to submit:** the carrier estimate and at least one photo.
+- **Optional:** an Eagle report, and web links to documents hosted elsewhere.
 
 ## Local development (no cloud cost)
 
@@ -67,6 +70,7 @@ cd RoofingCRM && dotnet run --launch-profile http    # http://localhost:5111, Op
 | Contractor actions | `POST /api/claims`, `PUT/DELETE /api/claims/{id}`, `POST .../submit`, `POST .../provide-info` |
 | Team actions | `POST .../assign`, `POST .../request-info`, `POST .../send-findings`, `POST/PUT/DELETE .../findings[/{findingId}]` |
 | Files | `POST .../files` → SAS upload URL, browser PUTs to blob, `POST .../files/{fileId}/complete`, `GET .../files/{fileId}/download`, `DELETE .../files/{fileId}` |
+| Links | `POST .../links { url, label }`, `DELETE .../links/{linkId}` (contractor; Draft or InfoRequested; http/https only; up to 50 per claim). Returned with the claim as `links`. The API stores the address and never fetches it. |
 | Contractors | `GET /api/contractors[/{id}]` (team; reviewers see only their own), `POST/PUT` (admin; `POST` accepts `accountManagerUserId`), `PUT .../{id}/account-manager { accountManagerUserId }` (admin: reassigns the company and its claims) |
 
 | Invites | `GET/POST /api/invites`, `POST .../{id}/resend`, `DELETE .../{id}` (team, scoped); `POST /api/invites/lookup` (anonymous), `POST /api/invites/redeem` (signed in, no role needed) |

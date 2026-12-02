@@ -49,6 +49,16 @@ namespace RoofingCRM.Controllers.Claims
             Files = e.Files.Select(ToResponseDTO).ToList(),
             Findings = e.Findings.Select(ToResponseDTO).ToList(),
             Events = e.Events.Select(ToResponseDTO).ToList(),
+            Links = e.Links.Select(ToResponseDTO).ToList(),
+        };
+
+        public static ClaimLinkResponseDTO ToResponseDTO(this ClaimLinkItem e) => new()
+        {
+            ClaimLinkId = e.ClaimLinkId,
+            Url = e.Url,
+            Label = e.Label,
+            CreatedAt = e.CreatedAt,
+            AddedByName = e.AddedByName,
         };
 
         public static ClaimHeaderResponseDTO ToResponseDTO(this ClaimHeader e) => new()

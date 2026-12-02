@@ -128,12 +128,13 @@ public sealed class ApiFixture : IAsyncLifetime
             SELECT CAST(SCOPE_IDENTITY() AS INT);
             """, ("@ClaimId", claimId), ("@Admin", AdminId));
 
-    public Task<int> AddUploadedFileAsync(int claimId) =>
+    /// <param name="fileTypeId">1 Eagle report, 2 estimate, 3 photo (default), 4 supporting.</param>
+    public Task<int> AddUploadedFileAsync(int claimId, byte fileTypeId = 3) =>
         Db.ScalarIntAsync("""
             INSERT dbo.ClaimFile (ClaimId, FileTypeId, OriginalFileName, BlobContainer, BlobName, ContentType, SizeBytes, IsUploaded, UploadedAt, UploadedByUserId)
-            VALUES (@ClaimId, 3, N'photo.jpg', 'claim-files', CONCAT('claims/', @ClaimId, '/', NEWID(), '.jpg'), 'image/jpeg', 1000, 1, SYSUTCDATETIME(), @Admin);
+            VALUES (@ClaimId, @FileTypeId, N'seeded-file', 'claim-files', CONCAT('claims/', @ClaimId, '/', NEWID()), 'application/pdf', 1000, 1, SYSUTCDATETIME(), @Admin);
             SELECT CAST(SCOPE_IDENTITY() AS INT);
-            """, ("@ClaimId", claimId), ("@Admin", AdminId));
+            """, ("@ClaimId", claimId), ("@FileTypeId", fileTypeId), ("@Admin", AdminId));
 
     public Task<int> AddCompanyAsync(string name, int? accountManagerUserId) =>
         Db.ScalarIntAsync("""
