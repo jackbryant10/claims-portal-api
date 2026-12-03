@@ -66,6 +66,7 @@ namespace RoofingCRM.Controllers.Invites
 
         [HttpPost("lookup")]
         [AllowAnonymous]
+        [AllowUnprovisionedUser]   // the join page also checks the invite right after sign-up, before redeeming
         [EndpointSummary("For the join page: who invited you and to what. 404 if the link can no longer be used.")]
         public async Task<ActionResult<InviteLookupResponseDTO>> Lookup([FromBody] InviteTokenRequestDTO request, CancellationToken token)
         {

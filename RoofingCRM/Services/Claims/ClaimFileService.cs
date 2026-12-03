@@ -71,7 +71,8 @@ namespace RoofingCRM.Services.Claims
             return ServiceResult.From(result);
         }
 
-        public async Task<ServiceResult<DownloadResponseDTO>> GetDownloadUrlAsync(int claimId, int claimFileId, AccessScope scope, CancellationToken token)
+        public async Task<ServiceResult<DownloadResponseDTO>> GetDownloadUrlAsync(int claimId, int claimFileId, AccessScope scope, CancellationToken token,
+            bool inline = false)
         {
             var file = await _claimFileRepository.GetByIdAsync(claimFileId, claimId, scope, token);
             if (file is null || !file.IsUploaded)
@@ -79,7 +80,8 @@ namespace RoofingCRM.Services.Claims
                 return ServiceResult<DownloadResponseDTO>.Fail(ProcResult.NotFound, "File not found.");
             }
 
-            var (url, expires) = _storage.GetDownloadUrl(file.BlobContainer, file.BlobName, file.OriginalFileName);
+            var (url, expires) = _storage.GetDownloadUrl(file.BlobContainer, file.BlobName, file.OriginalFileName,
+                inline ? file.ContentType : null);
             return ServiceResult<DownloadResponseDTO>.Ok(new DownloadResponseDTO { Url = url, ExpiresAt = expires });
         }
 

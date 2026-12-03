@@ -25,8 +25,8 @@ namespace RoofingCRM.Infrastructure.Notifications
     {
         public const string Section = "Email";
 
-        /// <summary>Sender, e.g. "Roofing Claims &lt;no-reply@example.com&gt;".</summary>
-        public string From { get; set; } = "Roofing Claims <no-reply@localhost>";
+        /// <summary>Sender, e.g. "Claims Portal &lt;no-reply@example.com&gt;".</summary>
+        public string From { get; set; } = "Claims Portal <no-reply@localhost>";
 
         public string? SmtpHost { get; set; }
         public int SmtpPort { get; set; } = 587;

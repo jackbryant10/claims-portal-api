@@ -1,6 +1,6 @@
-# Roofing Claims API
+# Claims Portal API
 
-ASP.NET Core API for the roofing claims portal. Contractors upload claims and our review team sends back the items that are missing or underpriced.
+ASP.NET Core API for Claims Portal. Contractors upload claims and our review team sends back the items that are missing or underpriced.
 
 - **Required to submit:** the carrier estimate and at least one photo.
 - **Optional:** an Eagle report, and web links to documents hosted elsewhere.

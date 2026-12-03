@@ -29,7 +29,7 @@ public sealed class ApiFixture : IAsyncLifetime
     /// Signed up in Auth0 but no role yet (no app_metadata), as right after sign-up. Each test that
     /// redeems takes its own one; their Auth0 records live in <see cref="Identity"/>.
     /// </summary>
-    public static readonly string[] NewUsers = ["test-new-1", "test-new-2", "test-new-3", "test-new-4", "test-new-5", "test-new-6"];
+    public static readonly string[] NewUsers = ["test-new-1", "test-new-2", "test-new-3", "test-new-4", "test-new-5", "test-new-6", "test-new-7"];
 
     private WebApplicationFactory<Program>? _factory;
 
@@ -92,9 +92,12 @@ public sealed class ApiFixture : IAsyncLifetime
     /// <summary>The "sub" a dev user signs in with.</summary>
     public static string AuthId(string key) => $"test|{key}";
 
-    /// <summary>Puts a signed-up-but-not-set-up user into the fake Auth0 with the given email.</summary>
-    public void SignedUp(string newUser, string email, bool emailVerified = false) =>
-        Identity.Users[AuthId(newUser)] = new IdentityUser(AuthId(newUser), email, emailVerified, Role: null);
+    /// <summary>
+    /// Puts a signed-up-but-not-set-up user into the fake Auth0 with the given email. Like Auth0 after a
+    /// database sign-up, their name is their email unless <paramref name="name"/> says otherwise.
+    /// </summary>
+    public void SignedUp(string newUser, string email, bool emailVerified = false, string? name = null) =>
+        Identity.Users[AuthId(newUser)] = new IdentityUser(AuthId(newUser), email, emailVerified, Role: null, Name: name ?? email);
 
     public async Task DisposeAsync()
     {

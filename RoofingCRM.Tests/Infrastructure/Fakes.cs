@@ -19,7 +19,7 @@ public sealed class FakeIdentityAdmin : IIdentityAdmin
     public Task<IdentityUser?> GetUserAsync(string authId, CancellationToken ct) =>
         Task.FromResult(Users.TryGetValue(authId, out var u) ? u : null);
 
-    public Task SetAccessAsync(string authId, string role, int? contractorId, bool markEmailVerified, CancellationToken ct)
+    public Task SetAccessAsync(string authId, string role, int? contractorId, bool markEmailVerified, string? name, CancellationToken ct)
     {
         if (FailNextUpdate)
         {
@@ -27,7 +27,13 @@ public sealed class FakeIdentityAdmin : IIdentityAdmin
             throw new IdentityProviderException(HttpStatusCode.ServiceUnavailable, "fake outage");
         }
 
-        Users[authId] = Users[authId] with { Role = role, EmailVerified = Users[authId].EmailVerified || markEmailVerified };
+        var u = Users[authId];
+        Users[authId] = u with
+        {
+            Role = role,
+            EmailVerified = u.EmailVerified || markEmailVerified,
+            Name = string.IsNullOrWhiteSpace(name) ? u.Name : name,
+        };
         ContractorIds[authId] = contractorId;
         return Task.CompletedTask;
     }

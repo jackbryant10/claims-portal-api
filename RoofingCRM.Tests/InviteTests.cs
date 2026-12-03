@@ -74,18 +74,40 @@ public sealed class InviteTests(ApiFixture api) : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Admin_can_invite_a_team_member()
+    public async Task Admin_can_invite_a_team_member_who_gets_the_invites_name()
     {
         var email = NewEmail();
-        var invite = await InviteAsync(Admin, new { email, role = "Reviewer" });
+        var invite = await InviteAsync(Admin, new { email, name = " Sam Reviewer ", role = "Reviewer" });
         Assert.Null(invite.ContractorId);
 
         var newUser = NewUsers[1];
-        api.SignedUp(newUser, email, emailVerified: true);
+        api.SignedUp(newUser, email, emailVerified: true);   // Auth0 named them after their email
         var redeem = await RedeemAsync(newUser, api.Email.LastInviteToken(email));
 
         Assert.Equal(new Redeemed("Reviewer", null), await redeem.Content.ReadFromJsonAsync<Redeemed>());
         Assert.Null(api.Identity.ContractorIds[AuthId(newUser)]);
+        Assert.Equal("Sam Reviewer", api.Identity.Users[AuthId(newUser)].Name);
+    }
+
+    [Fact]
+    public async Task A_name_they_already_have_is_kept()
+    {
+        var email = NewEmail();
+        await InviteAsync(ReviewerA, new { email, name = "Typed By Reviewer", contractorId = api.AlphaId });
+
+        var newUser = NewUsers[6];
+        api.SignedUp(newUser, email, name: "Alex Fromgoogle");
+        Assert.Equal(HttpStatusCode.OK, (await RedeemAsync(newUser, api.Email.LastInviteToken(email))).StatusCode);
+
+        Assert.Equal("Alex Fromgoogle", api.Identity.Users[AuthId(newUser)].Name);
+    }
+
+    [Fact]
+    public async Task Team_invites_need_a_name()
+    {
+        var response = await api.Client(Admin).PostJson("/api/invites", new { email = NewEmail(), role = "Reviewer" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]
@@ -105,7 +127,7 @@ public sealed class InviteTests(ApiFixture api) : IClassFixture<ApiFixture>
 
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostJson("/api/invites", new { email = NewEmail(), contractorId = api.BravoId })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostJson("/api/invites", new { email = NewEmail(), contractorId = api.CharlieId })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostJson("/api/invites", new { email = NewEmail(), role = "Admin" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostJson("/api/invites", new { email = NewEmail(), name = "Pat Admin", role = "Admin" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostJson("/api/invites",
             new { email = NewEmail(), companyName = "Hotel Roofing", accountManagerUserId = api.ReviewerBId })).StatusCode);
     }
@@ -186,12 +208,20 @@ public sealed class InviteTests(ApiFixture api) : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Signed_up_users_without_a_role_are_still_blocked_everywhere_else()
+    public async Task Signed_up_users_without_a_role_can_only_look_up_and_redeem_invites()
     {
-        api.SignedUp(NewUsers[4], NewEmail());
+        var email = NewEmail();
+        await InviteAsync(ReviewerA, new { email, contractorId = api.AlphaId });
+        api.SignedUp(NewUsers[4], email);
+        var client = api.Client(NewUsers[4]);
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.Client(NewUsers[4]).GetAsync("/api/me")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.Client(NewUsers[4]).GetAsync("/api/claims")).StatusCode);
+        // The join page checks the invite after sign-up, before redeeming it.
+        var lookup = await client.PostJson("/api/invites/lookup", new { token = api.Email.LastInviteToken(email) });
+        Assert.Equal(HttpStatusCode.OK, lookup.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/claims")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/invites")).StatusCode);
     }
 
     // ---------- link lifecycle ----------

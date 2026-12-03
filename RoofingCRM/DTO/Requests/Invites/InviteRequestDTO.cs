@@ -47,6 +47,10 @@ namespace RoofingCRM.DTO.Requests.Invites
             if (Role != Roles.Contractor && (hasCompany || hasCompanyName))
                 yield return new ValidationResult("Only contractor invites belong to a company.", ["contractorId"]);
 
+            // Team members are picked by name (e.g. "Managed by"), and Auth0 sign-up doesn't ask for one.
+            if (Role != Roles.Contractor && string.IsNullOrWhiteSpace(Name))
+                yield return new ValidationResult("Enter their name: it's how the team will see them in the app.", ["name"]);
+
             if (AccountManagerUserId is not null && !hasCompanyName)
                 yield return new ValidationResult("Only used when creating a new company.", ["accountManagerUserId"]);
         }

@@ -37,10 +37,11 @@ namespace RoofingCRM.Controllers.Claims
 
         [HttpGet("{claimFileId:int}/download")]
         [EndpointSummary("Get a short-lived download URL.")]
+        [EndpointDescription("With inline=true the URL opens the file in the browser (for previews) instead of downloading it.")]
         public async Task<ActionResult<DownloadResponseDTO>> Download([FromRoute, Required] int claimId, [FromRoute, Required] int claimFileId,
-            CancellationToken token)
+            CancellationToken token, [FromQuery] bool inline = false)
         {
-            var result = await _claimFileService.GetDownloadUrlAsync(claimId, claimFileId, Access, token);
+            var result = await _claimFileService.GetDownloadUrlAsync(claimId, claimFileId, Access, token, inline);
 
             return result.IsOk ? Ok(result.Value) : ProcProblem(result);
         }

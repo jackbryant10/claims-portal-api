@@ -137,7 +137,8 @@ namespace RoofingCRM.Services.Invites
 
             try
             {
-                await identity.SetAccessAsync(authId, invite.Role, invite.ContractorId, markEmailVerified: !user.EmailVerified, token);
+                await identity.SetAccessAsync(authId, invite.Role, invite.ContractorId, markEmailVerified: !user.EmailVerified,
+                    name: NameToSet(user, invite.Name), token);
             }
             catch (IdentityProviderException ex)
             {
@@ -151,6 +152,21 @@ namespace RoofingCRM.Services.Invites
         }
 
         // ---------- helpers ----------
+
+        /// <summary>
+        /// The invite's name, if the user doesn't have a real one yet. Auth0 names a database sign-up
+        /// after its email address, which is what would otherwise show in the app (e.g. the "Managed by"
+        /// list). A name they brought with them (Google sign-in) is kept.
+        /// </summary>
+        internal static string? NameToSet(IdentityUser user, string? inviteName)
+        {
+            if (string.IsNullOrWhiteSpace(inviteName))
+                return null;
+            var current = user.Name?.Trim();
+            var placeholder = string.IsNullOrEmpty(current)
+                || string.Equals(current, user.Email?.Trim(), StringComparison.OrdinalIgnoreCase);
+            return placeholder ? inviteName.Trim() : null;
+        }
 
         private sealed record Link(string Token, byte[] Hash, DateTime ExpiresAt);
 
@@ -172,11 +188,11 @@ namespace RoofingCRM.Services.Invites
             dto.InviteUrl = JoinUrl(link.Token);
 
             var greeting = string.IsNullOrWhiteSpace(invite.Name) ? "Hello," : $"Hello {invite.Name.Trim()},";
-            var joining = invite.ContractorName is null ? "the Roofing Claims review team" : $"{invite.ContractorName} on Roofing Claims";
+            var joining = invite.ContractorName is null ? "the Claims Portal review team" : $"{invite.ContractorName} on Claims Portal";
             var from = invite.InvitedByName ?? "Our team";
             try
             {
-                await emailSender.SendAsync(invite.Email, $"{from} invited you to Roofing Claims",
+                await emailSender.SendAsync(invite.Email, $"{from} invited you to Claims Portal",
                     $"""
                     {greeting}
 

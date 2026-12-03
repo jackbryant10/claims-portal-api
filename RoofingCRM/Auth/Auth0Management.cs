@@ -31,7 +31,8 @@ public sealed class IdentityProviderException(HttpStatusCode status, string body
 
 /// <summary>A user as the identity provider holds them.</summary>
 /// <param name="Role">app_metadata.role, or null for someone who signed up but has not redeemed an invite.</param>
-public sealed record IdentityUser(string AuthId, string? Email, bool EmailVerified, string? Role);
+/// <param name="Name">Their name in Auth0. After a database sign-up Auth0 sets it to the email address.</param>
+public sealed record IdentityUser(string AuthId, string? Email, bool EmailVerified, string? Role, string? Name = null);
 
 /// <summary>
 /// The identity-provider operations the invite flow needs. Auth0 in production
@@ -49,7 +50,8 @@ public interface IIdentityAdmin
     /// claims). A null <paramref name="contractorId"/> removes it. Optionally marks the email verified:
     /// the user proved they own it by opening the emailed invite link.
     /// </summary>
-    Task SetAccessAsync(string authId, string role, int? contractorId, bool markEmailVerified, CancellationToken ct);
+    /// <param name="name">Sets their Auth0 name (shown in the app); null leaves it as it is.</param>
+    Task SetAccessAsync(string authId, string role, int? contractorId, bool markEmailVerified, string? name, CancellationToken ct);
 }
 
 /// <summary>
@@ -82,10 +84,11 @@ public sealed class Auth0Management(IHttpClientFactory httpFactory, IOptions<Aut
                    && meta.TryGetProperty("role", out var r) && r.ValueKind == JsonValueKind.String
             ? r.GetString()
             : null;
-        return new IdentityUser(user.UserId, user.Email, user.EmailVerified, string.IsNullOrWhiteSpace(role) ? null : role);
+        return new IdentityUser(user.UserId, user.Email, user.EmailVerified, string.IsNullOrWhiteSpace(role) ? null : role, user.Name);
     }
 
-    public async Task SetAccessAsync(string authId, string role, int? contractorId, bool markEmailVerified, CancellationToken ct)
+    public async Task SetAccessAsync(string authId, string role, int? contractorId, bool markEmailVerified, string? name,
+        CancellationToken ct)
     {
         // JsonObject so contractorId: null is sent: Auth0 merges app_metadata and removes null keys.
         var body = new JsonObject
@@ -94,6 +97,8 @@ public sealed class Auth0Management(IHttpClientFactory httpFactory, IOptions<Aut
         };
         if (markEmailVerified)
             body["email_verified"] = true;
+        if (!string.IsNullOrWhiteSpace(name))
+            body["name"] = name.Trim();
 
         using var _ = await SendAsync(HttpMethod.Patch, $"users/{Uri.EscapeDataString(authId)}", body, ct);
     }
@@ -153,5 +158,6 @@ public sealed class Auth0Management(IHttpClientFactory httpFactory, IOptions<Aut
         [property: JsonPropertyName("user_id")] string UserId,
         [property: JsonPropertyName("email")] string? Email,
         [property: JsonPropertyName("email_verified")] bool EmailVerified,
-        [property: JsonPropertyName("app_metadata")] JsonElement? AppMetadata);
+        [property: JsonPropertyName("app_metadata")] JsonElement? AppMetadata,
+        [property: JsonPropertyName("name")] string? Name);
 }
