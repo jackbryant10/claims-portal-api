@@ -63,7 +63,11 @@ services.AddScoped<IInvitationRepository, InvitationRepository>();
 services.AddScoped<IClaimService, ClaimService>();
 services.AddScoped<IClaimFileService, ClaimFileService>();
 services.AddScoped<IInviteService, InviteService>();
-services.AddScoped<INotificationService, NotificationService>();
+// Requests queue workflow emails (QueuedNotificationService); NotificationWorker sends them in the background.
+services.AddScoped<NotificationService>();
+services.AddSingleton<NotificationQueue>();
+services.AddSingleton<INotificationService, QueuedNotificationService>();
+services.AddHostedService<NotificationWorker>();
 
 // ---------- storage / email ----------
 services.Configure<BlobStorageOptions>(config.GetSection(BlobStorageOptions.Section));
