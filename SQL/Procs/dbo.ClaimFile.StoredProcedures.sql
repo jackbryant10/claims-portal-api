@@ -8,7 +8,9 @@ GO
      1. API: ClaimFileCreate  -> row with IsUploaded = 0, API returns a write SAS URL
      2. Browser PUTs the file straight to Blob Storage
      3. API: ClaimFileMarkUploaded (after checking the blob exists and its size)
-   @ContractorId = NULL means a team user.
+   @ContractorId = NULL means a team user. @TeamScopeUserId (no default) is a
+   Reviewer's UserId, limiting the team to the companies they manage; NULL for
+   admins and contractors.
    Contractors may change files in Draft (1) or InfoRequested (4).
    Team users may attach files in Submitted/InReview/InfoRequested (2-4).
    ============================================================ */
@@ -22,6 +24,7 @@ CREATE OR ALTER PROCEDURE dbo.ClaimFileCreate
     @BlobContainer    VARCHAR(63),
     @BlobName         NVARCHAR(400),
     @ContentType      VARCHAR(100),
+    @TeamScopeUserId  INT,
     @ClaimFileId      INT = NULL OUTPUT
 AS
 BEGIN
@@ -33,7 +36,9 @@ BEGIN
     FROM dbo.Claim
     WHERE ClaimId = @ClaimId AND IsDeleted = 0
       AND (@ContractorId IS NULL OR ContractorId = @ContractorId)
-      AND (@ContractorId IS NOT NULL OR StatusId > 1);      -- team never sees drafts
+      AND (@ContractorId IS NOT NULL OR StatusId > 1)       -- team never sees drafts
+      AND (@TeamScopeUserId IS NULL OR ContractorId IN
+            (SELECT ContractorId FROM dbo.Contractor WHERE AccountManagerUserId = @TeamScopeUserId));
 
     IF @StatusId IS NULL RETURN 1;
     IF (@ContractorId IS NOT NULL AND @StatusId NOT IN (1, 4))
@@ -52,11 +57,12 @@ GO
    previously active file is soft-deleted in the same transaction, so
    UX_ClaimFile_SingleType never sees two. */
 CREATE OR ALTER PROCEDURE dbo.ClaimFileMarkUploaded
-    @ClaimFileId  INT,
-    @ClaimId      INT,
-    @ContractorId INT = NULL,
-    @UserId       INT,
-    @SizeBytes    BIGINT
+    @ClaimFileId     INT,
+    @ClaimId         INT,
+    @ContractorId    INT = NULL,
+    @UserId          INT,
+    @SizeBytes       BIGINT,
+    @TeamScopeUserId INT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -78,7 +84,9 @@ BEGIN
     WHERE f.ClaimFileId = @ClaimFileId AND f.ClaimId = @ClaimId AND f.IsDeleted = 0
       AND c.IsDeleted = 0
       AND (@ContractorId IS NULL OR c.ContractorId = @ContractorId)
-      AND (@ContractorId IS NOT NULL OR c.StatusId > 1);
+      AND (@ContractorId IS NOT NULL OR c.StatusId > 1)
+      AND (@TeamScopeUserId IS NULL OR c.ContractorId IN
+            (SELECT ContractorId FROM dbo.Contractor WHERE AccountManagerUserId = @TeamScopeUserId));
 
     IF @FileTypeId IS NULL BEGIN ROLLBACK; RETURN 1; END
     IF @IsUploaded = 1     BEGIN COMMIT;   RETURN 0; END   -- idempotent retry
@@ -136,9 +144,10 @@ GO
 
 /* Blob location for a download SAS. Scoped the same way as ClaimGetById. */
 CREATE OR ALTER PROCEDURE dbo.ClaimFileGetById
-    @ClaimFileId  INT,
-    @ClaimId      INT,
-    @ContractorId INT = NULL
+    @ClaimFileId     INT,
+    @ClaimId         INT,
+    @ContractorId    INT = NULL,
+    @TeamScopeUserId INT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -150,7 +159,9 @@ BEGIN
     WHERE f.ClaimFileId = @ClaimFileId AND f.ClaimId = @ClaimId AND f.IsDeleted = 0
       AND c.IsDeleted = 0
       AND (@ContractorId IS NULL OR c.ContractorId = @ContractorId)
-      AND (@ContractorId IS NOT NULL OR c.StatusId > 1);
+      AND (@ContractorId IS NOT NULL OR c.StatusId > 1)
+      AND (@TeamScopeUserId IS NULL OR c.ContractorId IN
+            (SELECT ContractorId FROM dbo.Contractor WHERE AccountManagerUserId = @TeamScopeUserId));
 
     RETURN CASE WHEN @@ROWCOUNT = 0 THEN 1 ELSE 0 END;
 END

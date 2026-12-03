@@ -69,9 +69,10 @@ BEGIN
 END
 GO
 
-/* Draft -> Submitted. Requires an uploaded Eagle report, estimate and at least
-   one photo, matching the mock's Submit button rule. The API sends the team
-   email after this returns 0 and logs it with ClaimEventCreate('TeamNotified'). */
+/* Draft -> Submitted. Requires an uploaded estimate and at least one photo,
+   matching the web app's Submit button rule. The Eagle report and links are
+   optional. The API sends the team email after this returns 0 and logs it
+   with ClaimEventCreate('TeamNotified'). */
 CREATE OR ALTER PROCEDURE dbo.ClaimSubmit
     @ClaimId      INT,
     @ContractorId INT,
@@ -92,8 +93,7 @@ BEGIN
     IF @StatusId IS NULL BEGIN ROLLBACK; RETURN 1; END
     IF @StatusId <> 1    BEGIN ROLLBACK; RETURN 2; END
 
-    IF NOT EXISTS (SELECT 1 FROM dbo.ClaimFile WHERE ClaimId = @ClaimId AND FileTypeId = 1 AND IsUploaded = 1 AND IsDeleted = 0)
-    OR NOT EXISTS (SELECT 1 FROM dbo.ClaimFile WHERE ClaimId = @ClaimId AND FileTypeId = 2 AND IsUploaded = 1 AND IsDeleted = 0)
+    IF NOT EXISTS (SELECT 1 FROM dbo.ClaimFile WHERE ClaimId = @ClaimId AND FileTypeId = 2 AND IsUploaded = 1 AND IsDeleted = 0)
     OR NOT EXISTS (SELECT 1 FROM dbo.ClaimFile WHERE ClaimId = @ClaimId AND FileTypeId = 3 AND IsUploaded = 1 AND IsDeleted = 0)
     BEGIN ROLLBACK; RETURN 3; END
 

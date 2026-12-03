@@ -27,7 +27,7 @@ namespace RoofingCRM.Controllers.Claims
         [ProducesResponseType<CreatedIdResponseDTO>(StatusCodes.Status201Created)]
         public async Task<ActionResult> Create([FromRoute, Required] int claimId, [FromBody] FindingRequestDTO request, CancellationToken token)
         {
-            var (result, findingId) = await _findingRepository.CreateAsync(claimId, UserId, request.ToFindingFields(), ManualSource, token);
+            var (result, findingId) = await _findingRepository.CreateAsync(claimId, UserId, request.ToFindingFields(), ManualSource, Access, token);
 
             return result == ProcResult.Ok
                 ? Created($"/api/claims/{claimId}/findings/{findingId}", new CreatedIdResponseDTO(findingId))
@@ -38,7 +38,7 @@ namespace RoofingCRM.Controllers.Claims
         public async Task<ActionResult> Update([FromRoute, Required] int claimId, [FromRoute, Required] int findingId,
             [FromBody] FindingRequestDTO request, CancellationToken token)
         {
-            var result = await _findingRepository.UpdateAsync(findingId, claimId, UserId, request.ToFindingFields(), request.SortOrder, token);
+            var result = await _findingRepository.UpdateAsync(findingId, claimId, UserId, request.ToFindingFields(), request.SortOrder, Access, token);
 
             return result == ProcResult.Ok ? NoContent() : ProcProblem(result, StateMessage(result));
         }
@@ -46,7 +46,7 @@ namespace RoofingCRM.Controllers.Claims
         [HttpDelete("{findingId:int}")]
         public async Task<ActionResult> Delete([FromRoute, Required] int claimId, [FromRoute, Required] int findingId, CancellationToken token)
         {
-            var result = await _findingRepository.DeleteAsync(findingId, claimId, UserId, token);
+            var result = await _findingRepository.DeleteAsync(findingId, claimId, UserId, Access, token);
 
             return result == ProcResult.Ok ? NoContent() : ProcProblem(result, StateMessage(result));
         }

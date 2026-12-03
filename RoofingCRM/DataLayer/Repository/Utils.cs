@@ -34,6 +34,21 @@ namespace RoofingCRM.DataLayer.Repository
         public static SqlParameter OutputInt(string name) =>
             new(name, SqlDbType.Int) { Direction = ParameterDirection.Output };
 
+        /// <summary>@ContractorId and @TeamScopeUserId, for procs both contractors and the team reach.</summary>
+        public static SqlParameter[] ScopeParams(AccessScope scope) =>
+        [
+            Param("@ContractorId", SqlDbType.Int, scope.ContractorId),
+            Param("@TeamScopeUserId", SqlDbType.Int, scope.TeamScopeUserId),
+        ];
+
+        /// <summary>
+        /// @TeamScopeUserId, for team-only procs. A contractor scope here means a policy is missing on
+        /// the endpoint, so fail loudly rather than run the proc with the team's wider view.
+        /// </summary>
+        public static SqlParameter TeamScopeParam(AccessScope scope) => scope.IsContractor
+            ? throw new InvalidOperationException("A contractor scope reached a team-only proc. Check the endpoint's policy.")
+            : Param("@TeamScopeUserId", SqlDbType.Int, scope.TeamScopeUserId);
+
         /// <summary>
         /// Runs a proc that returns no rows and gives back its RETURN code. Output parameters are
         /// read back from the <see cref="SqlParameter"/> objects the caller passed in.

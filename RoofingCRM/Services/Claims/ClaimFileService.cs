@@ -15,14 +15,14 @@ namespace RoofingCRM.Services.Claims
         private readonly BlobStorage _storage = storage;
         private readonly BlobStorageOptions _storageOptions = storageOptions.Value;
 
-        public async Task<ServiceResult<StartUploadResponseDTO>> StartUploadAsync(int claimId, int? scopeContractorId, int userId,
+        public async Task<ServiceResult<StartUploadResponseDTO>> StartUploadAsync(int claimId, AccessScope scope, int userId,
             StartUploadRequestDTO request, CancellationToken token)
         {
             // Validated by the DTO, so the content type is one of the allowed ones.
             var contentType = request.ContentType!.ToLowerInvariant();
             var blobName = ClaimFileRules.NewBlobName(claimId, contentType);
 
-            var (result, claimFileId) = await _claimFileRepository.CreateAsync(claimId, scopeContractorId, userId, request.FileTypeId,
+            var (result, claimFileId) = await _claimFileRepository.CreateAsync(claimId, scope, userId, request.FileTypeId,
                 Path.GetFileName(request.FileName.Trim()), _storage.Container, blobName, contentType, token);
 
             if (result != ProcResult.Ok)
@@ -46,9 +46,9 @@ namespace RoofingCRM.Services.Claims
             });
         }
 
-        public async Task<ServiceResult> CompleteUploadAsync(int claimId, int claimFileId, int? scopeContractorId, int userId, CancellationToken token)
+        public async Task<ServiceResult> CompleteUploadAsync(int claimId, int claimFileId, AccessScope scope, int userId, CancellationToken token)
         {
-            var file = await _claimFileRepository.GetByIdAsync(claimFileId, claimId, scopeContractorId, token);
+            var file = await _claimFileRepository.GetByIdAsync(claimFileId, claimId, scope, token);
             if (file is null)
             {
                 return ServiceResult.Fail(ProcResult.NotFound, "File not found.");
@@ -67,19 +67,21 @@ namespace RoofingCRM.Services.Claims
                     $"Files must be between 1 byte and {_storageOptions.MaxUploadBytes / (1024 * 1024)} MB.");
             }
 
-            var result = await _claimFileRepository.MarkUploadedAsync(claimFileId, claimId, scopeContractorId, userId, size.Value, token);
+            var result = await _claimFileRepository.MarkUploadedAsync(claimFileId, claimId, scope, userId, size.Value, token);
             return ServiceResult.From(result);
         }
 
-        public async Task<ServiceResult<DownloadResponseDTO>> GetDownloadUrlAsync(int claimId, int claimFileId, int? scopeContractorId, CancellationToken token)
+        public async Task<ServiceResult<DownloadResponseDTO>> GetDownloadUrlAsync(int claimId, int claimFileId, AccessScope scope, CancellationToken token,
+            bool inline = false)
         {
-            var file = await _claimFileRepository.GetByIdAsync(claimFileId, claimId, scopeContractorId, token);
+            var file = await _claimFileRepository.GetByIdAsync(claimFileId, claimId, scope, token);
             if (file is null || !file.IsUploaded)
             {
                 return ServiceResult<DownloadResponseDTO>.Fail(ProcResult.NotFound, "File not found.");
             }
 
-            var (url, expires) = _storage.GetDownloadUrl(file.BlobContainer, file.BlobName, file.OriginalFileName);
+            var (url, expires) = _storage.GetDownloadUrl(file.BlobContainer, file.BlobName, file.OriginalFileName,
+                inline ? file.ContentType : null);
             return ServiceResult<DownloadResponseDTO>.Ok(new DownloadResponseDTO { Url = url, ExpiresAt = expires });
         }
 

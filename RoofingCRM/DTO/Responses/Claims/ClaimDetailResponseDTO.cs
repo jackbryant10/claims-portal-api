@@ -1,12 +1,22 @@
 namespace RoofingCRM.DTO.Responses.Claims
 {
-    /// <summary>The claim page: header, files, findings and history.</summary>
+    /// <summary>The claim page: header, files, findings, history and links.</summary>
     public class ClaimDetailResponseDTO
     {
         public ClaimHeaderResponseDTO Claim { get; set; } = new();
         public List<ClaimFileResponseDTO> Files { get; set; } = [];
         public List<FindingResponseDTO> Findings { get; set; } = [];
         public List<ClaimEventResponseDTO> Events { get; set; } = [];
+        public List<ClaimLinkResponseDTO> Links { get; set; } = [];
+    }
+
+    public class ClaimLinkResponseDTO
+    {
+        public int ClaimLinkId { get; set; }
+        public string Url { get; set; } = "";
+        public string? Label { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public string? AddedByName { get; set; }
     }
 
     public class ClaimHeaderResponseDTO

@@ -26,6 +26,13 @@
    until the claim is FindingsSent, and never see ClaimEvent rows with
    IsInternal = 1.
 
+   Every proc the team can reach also takes @TeamScopeUserId, with NO default
+   so a caller cannot forget it. A Reviewer passes their own UserId and sees
+   only the companies they manage (Contractor.AccountManagerUserId); anything
+   else answers 1 NotFound, exactly like another company's claim does for a
+   contractor. Admins (and contractors, who are scoped by @ContractorId) pass
+   NULL. Unassigned companies are therefore visible to admins only.
+
    STATUS FLOW (dbo.ClaimStatus)
    -----------------------------
      1 Draft         contractor is still uploading files; invisible to the team
@@ -116,6 +123,28 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_AppUser_Contractor')
 CREATE INDEX IX_AppUser_Contractor ON dbo.AppUser(ContractorId) WHERE ContractorId IS NOT NULL;
+GO
+
+-- ============ Contractor -> account manager ============
+/*
+ The team member (Reviewer or Admin) who looks after a contractor company. See
+ SCOPING above. Added here rather than in CREATE TABLE dbo.Contractor because it
+ references dbo.AppUser, and so existing databases pick it up on re-run.
+ ContractorCreate / ContractorSetAccountManager check the user is an active team
+ member; a CHECK constraint cannot look at another table.
+*/
+IF COL_LENGTH('dbo.Contractor', 'AccountManagerUserId') IS NULL
+    ALTER TABLE dbo.Contractor ADD AccountManagerUserId INT NULL;
+GO
+
+IF OBJECT_ID('dbo.FK_Contractor_AccountManager', 'F') IS NULL
+    ALTER TABLE dbo.Contractor ADD CONSTRAINT FK_Contractor_AccountManager
+        FOREIGN KEY (AccountManagerUserId) REFERENCES dbo.AppUser(UserId);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Contractor_AccountManager')
+CREATE INDEX IX_Contractor_AccountManager ON dbo.Contractor(AccountManagerUserId)
+WHERE AccountManagerUserId IS NOT NULL;
 GO
 
 -- ============ Claim ============
@@ -216,6 +245,37 @@ CREATE UNIQUE INDEX UX_ClaimFile_SingleType ON dbo.ClaimFile(ClaimId, FileTypeId
 WHERE IsDeleted = 0 AND IsUploaded = 1 AND FileTypeId IN (1, 2);
 GO
 
+-- ============ ClaimLink ============
+/*
+ A web link the contractor attaches as well as files: a PDF, folder or photo
+ album hosted elsewhere (Google Drive, Dropbox, EagleView, ...). We store the
+ address only and never fetch it. The API accepts http/https only.
+ Links are supporting material: they don't count toward ClaimSubmit's
+ required files. Contractors change them while the claim is Draft or
+ InfoRequested, like files.
+*/
+IF OBJECT_ID('dbo.ClaimLink', 'U') IS NULL
+CREATE TABLE dbo.ClaimLink
+(
+    ClaimLinkId   INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ClaimLink PRIMARY KEY,
+    ClaimId       INT NOT NULL,
+    Url           NVARCHAR(2000) NOT NULL,
+    Label         NVARCHAR(200)  NULL,      -- e.g. "Eagle report", "Drone photos"
+    AddedByUserId INT NOT NULL,
+    CreatedAt     DATETIME2(3) NOT NULL CONSTRAINT DF_ClaimLink_CreatedAt DEFAULT SYSUTCDATETIME(),
+    IsDeleted     BIT NOT NULL CONSTRAINT DF_ClaimLink_IsDeleted DEFAULT (0),
+
+    CONSTRAINT FK_ClaimLink_Claim   FOREIGN KEY (ClaimId)       REFERENCES dbo.Claim(ClaimId),
+    CONSTRAINT FK_ClaimLink_AddedBy FOREIGN KEY (AddedByUserId) REFERENCES dbo.AppUser(UserId)
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ClaimLink_Claim')
+CREATE INDEX IX_ClaimLink_Claim ON dbo.ClaimLink(ClaimId, CreatedAt)
+INCLUDE (Url, Label, AddedByUserId)
+WHERE IsDeleted = 0;
+GO
+
 -- ============ Finding ============
 /*
  One line of the savings review. Description and Amount are what the mock
@@ -272,8 +332,9 @@ GO
 -- ============ ClaimEvent (audit trail + contractor timeline + info requests) ============
 /*
  Append-only. EventType values:
-   Created, Submitted, FileUploaded, FileRemoved, Assigned, StatusChanged,
-   InfoRequested, InfoProvided, FindingsSent, TeamNotified, ContractorNotified
+   Created, Submitted, FileUploaded, FileRemoved, LinkAdded, LinkRemoved,
+   Assigned, StatusChanged, InfoRequested, InfoProvided, FindingsSent,
+   TeamNotified, ContractorNotified
  Message carries free text (the info request, the contractor's reply).
  IsInternal = 1 rows (Assigned, TeamNotified, ...) are never shown to contractors.
 */
@@ -300,4 +361,49 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ClaimEvent_Claim')
 CREATE INDEX IX_ClaimEvent_Claim ON dbo.ClaimEvent(ClaimId, CreatedAt)
 INCLUDE (EventType, FromStatusId, ToStatusId, IsInternal, ActorUserId);
+GO
+
+-- ============ Invitation (sign-up invites) ============
+/*
+ A team member invites someone by email; they sign up in Auth0 and the API then
+ redeems the invite, writing role/contractorId into their Auth0 app_metadata.
+ The raw token only exists in the emailed link: we store its SHA-256.
+ Role Contractor needs a ContractorId (the company they join); Reviewer/Admin
+ invites (admin only) have none, and only admins can see them.
+ Open = RedeemedAt and RevokedAt are NULL. Usable = open and ExpiresAt in the
+ future. RedeemedByAuthId is the Auth0 "sub" that used it: dbo.AppUser may not
+ have a row for them yet. Email is stored lower-case.
+*/
+IF OBJECT_ID('dbo.Invitation', 'U') IS NULL
+CREATE TABLE dbo.Invitation
+(
+    InvitationId     INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Invitation PRIMARY KEY,
+    TokenHash        BINARY(32)    NOT NULL CONSTRAINT UX_Invitation_TokenHash UNIQUE,
+    Email            NVARCHAR(256) NOT NULL,
+    Name             NVARCHAR(200) NULL,
+    Role             VARCHAR(20)   NOT NULL,
+    ContractorId     INT NULL,
+    InvitedByUserId  INT NOT NULL,
+    CreatedAt        DATETIME2(3)  NOT NULL CONSTRAINT DF_Invitation_CreatedAt DEFAULT SYSUTCDATETIME(),
+    ExpiresAt        DATETIME2(3)  NOT NULL,
+    RedeemedAt       DATETIME2(3)  NULL,
+    RedeemedByAuthId VARCHAR(100)  NULL,
+    RevokedAt        DATETIME2(3)  NULL,
+    RevokedByUserId  INT NULL,
+
+    CONSTRAINT FK_Invitation_Contractor FOREIGN KEY (ContractorId)    REFERENCES dbo.Contractor(ContractorId),
+    CONSTRAINT FK_Invitation_InvitedBy  FOREIGN KEY (InvitedByUserId) REFERENCES dbo.AppUser(UserId),
+    CONSTRAINT FK_Invitation_RevokedBy  FOREIGN KEY (RevokedByUserId) REFERENCES dbo.AppUser(UserId),
+    CONSTRAINT CK_Invitation_Role CHECK (Role IN ('Contractor', 'Reviewer', 'Admin')),
+    CONSTRAINT CK_Invitation_ContractorScope CHECK (
+        (Role = 'Contractor' AND ContractorId IS NOT NULL) OR
+        (Role <> 'Contractor' AND ContractorId IS NULL))
+);
+GO
+
+-- open invites by email (one usable invite per address) and by company (team list)
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Invitation_Open')
+CREATE INDEX IX_Invitation_Open ON dbo.Invitation(Email)
+INCLUDE (ContractorId, ExpiresAt)
+WHERE RedeemedAt IS NULL AND RevokedAt IS NULL;
 GO

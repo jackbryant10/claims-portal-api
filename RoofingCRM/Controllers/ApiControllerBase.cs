@@ -28,10 +28,10 @@ namespace RoofingCRM.Controllers
         protected int UserId => CurrentUser.UserId;
 
         /// <summary>
-        /// The @ContractorId to pass to shared procs: the caller's company for contractors, null
-        /// (team view) for Reviewer/Admin.
+        /// What the caller may see. Pass it to every repository/service call that reads or changes a
+        /// claim, file, finding or contractor. See <see cref="AccessScope"/>.
         /// </summary>
-        protected int? ContractorScope => CurrentUser.Scope;
+        protected AccessScope Access => CurrentUser.Access;
 
         /// <summary>The caller's company. Only use on Contractor-policy actions.</summary>
         protected int ContractorId => CurrentUser.RequiredContractorId;

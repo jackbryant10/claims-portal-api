@@ -33,6 +33,7 @@ POST {{host}}/api/claims/{{claimId}}/submit
 X-Dev-User: contractor
 
 ### ---------- team ----------
+### "reviewer" manages Sample Roofing Co only (sample seed). "admin" sees every company.
 GET {{host}}/api/claims?statusId=2&search=
 X-Dev-User: reviewer
 
@@ -68,3 +69,29 @@ X-Dev-User: reviewer
 ### ---------- admin ----------
 GET {{host}}/api/contractors?includeInactive=true
 X-Dev-User: admin
+
+### Hand a company (and all its claims) to a team member. null = unassigned (admins only).
+PUT {{host}}/api/contractors/2/account-manager
+X-Dev-User: admin
+Content-Type: application/json
+
+{ "accountManagerUserId": 2 }
+
+### ---------- invites ----------
+### Invite a contractor with a new company (managed by the inviting reviewer). The response has
+### inviteUrl; the email goes to the API log (or Mailpit, see README).
+POST {{host}}/api/invites
+X-Dev-User: reviewer
+Content-Type: application/json
+
+{ "email": "new.contractor@example.com", "name": "New Contractor", "companyName": "New Roofing LLC" }
+
+###
+GET {{host}}/api/invites
+X-Dev-User: reviewer
+
+### What the join page shows. Paste the token from inviteUrl. No sign-in.
+POST {{host}}/api/invites/lookup
+Content-Type: application/json
+
+{ "token": "paste-token-here" }

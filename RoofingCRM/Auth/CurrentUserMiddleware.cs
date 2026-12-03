@@ -36,7 +36,15 @@ public sealed class CurrentUserMiddleware(RequestDelegate next)
 
         if (string.IsNullOrEmpty(sub) || !Roles.IsValid(role) || (role == Roles.Contractor && contractorId is null))
         {
-            await Forbid(context, "Your account has not been set up for this application yet. Contact support.");
+            // Just signed up and not yet set up: only the invite redeem endpoint may run, without a CurrentUser.
+            if (!string.IsNullOrEmpty(sub)
+                && context.GetEndpoint()?.Metadata.GetMetadata<AllowUnprovisionedUserAttribute>() is not null)
+            {
+                await next(context);
+                return;
+            }
+
+            await Forbid(context, "Your account has not been set up for this application yet. Open the invite link you were emailed, or ask your contact to send a new one.");
             return;
         }
         if (role != Roles.Contractor) contractorId = null;

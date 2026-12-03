@@ -19,10 +19,17 @@ namespace RoofingCRM.Auth
         public bool IsAdmin => Role == Roles.Admin;
 
         /// <summary>
-        /// The @ContractorId to pass to shared procs: the user's company for contractors,
-        /// NULL (team view) for Reviewer/Admin.
+        /// What this user may see, for every repository call made on their behalf: their company for
+        /// contractors, the companies they manage for reviewers, everything for admins. An unknown
+        /// role throws rather than falling back to the unrestricted view.
         /// </summary>
-        public int? Scope => IsContractor ? ContractorId : null;
+        public DataLayer.AccessScope Access => Role switch
+        {
+            Roles.Contractor => DataLayer.AccessScope.ForContractor(RequiredContractorId),
+            Roles.Reviewer => DataLayer.AccessScope.ForReviewer(UserId),
+            Roles.Admin => DataLayer.AccessScope.Unrestricted,
+            _ => throw new InvalidOperationException($"No access scope for role '{Role}'."),
+        };
 
         /// <summary>Contractor's company id. Only call from Contractor-policy endpoints.</summary>
         public int RequiredContractorId => ContractorId

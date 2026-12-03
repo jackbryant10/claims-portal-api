@@ -54,6 +54,17 @@ services:
     volumes:
       - azuritedata:/data
 
+  # Optional: catches every email the API sends (invites, notifications); nothing leaves your
+  # machine. Not started by a plain `docker compose up -d`. Start it with
+  #   docker compose --profile mail up -d
+  # then point Email:SmtpHost at it (see README). Inbox: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["mail"]
+    ports:
+      - "1025:1025"     # SMTP
+      - "8025:8025"     # web inbox
+
 volumes:
   sqldata:
   azuritedata:

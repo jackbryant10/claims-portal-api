@@ -11,7 +11,8 @@ namespace RoofingCRM.DataLayer.Repository.Claims
     {
         private readonly string _connectionString = GetConnectionString(configuration);
 
-        public async Task<(ProcResult Result, int FindingId)> CreateAsync(int claimId, int userId, FindingFields fields, string source, CancellationToken token)
+        public async Task<(ProcResult Result, int FindingId)> CreateAsync(int claimId, int userId, FindingFields fields, string source,
+            AccessScope scope, CancellationToken token)
         {
             SqlParameter findingIdOut = OutputInt("@FindingId");
             List<SqlParameter> parameters =
@@ -20,6 +21,7 @@ namespace RoofingCRM.DataLayer.Repository.Claims
                 Param("@UserId", SqlDbType.Int, userId),
                 .. FieldParams(fields),
                 Param("@Source", SqlDbType.VarChar, source, 10),
+                TeamScopeParam(scope),
                 findingIdOut,
             ];
 
@@ -27,7 +29,8 @@ namespace RoofingCRM.DataLayer.Repository.Claims
             return (result, result == ProcResult.Ok ? (int)findingIdOut.Value : 0);
         }
 
-        public Task<ProcResult> UpdateAsync(int findingId, int claimId, int userId, FindingFields fields, int? sortOrder, CancellationToken token)
+        public Task<ProcResult> UpdateAsync(int findingId, int claimId, int userId, FindingFields fields, int? sortOrder,
+            AccessScope scope, CancellationToken token)
         {
             List<SqlParameter> parameters =
             [
@@ -36,18 +39,20 @@ namespace RoofingCRM.DataLayer.Repository.Claims
                 Param("@UserId", SqlDbType.Int, userId),
                 .. FieldParams(fields),
                 Param("@SortOrder", SqlDbType.Int, sortOrder),
+                TeamScopeParam(scope),
             ];
 
             return ExecuteStoredProcedureAsync(_connectionString, Constants.FindingUpdate, parameters, token);
         }
 
-        public Task<ProcResult> DeleteAsync(int findingId, int claimId, int userId, CancellationToken token)
+        public Task<ProcResult> DeleteAsync(int findingId, int claimId, int userId, AccessScope scope, CancellationToken token)
         {
             List<SqlParameter> parameters =
             [
                 Param("@FindingId", SqlDbType.Int, findingId),
                 Param("@ClaimId", SqlDbType.Int, claimId),
                 Param("@UserId", SqlDbType.Int, userId),
+                TeamScopeParam(scope),
             ];
 
             return ExecuteStoredProcedureAsync(_connectionString, Constants.FindingDelete, parameters, token);

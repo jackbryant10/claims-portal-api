@@ -14,7 +14,7 @@ namespace RoofingCRM.Controllers.Claims
 {
     /// <summary>
     /// /api/claims. Contractors and the team share the same routes. Reads are scoped by
-    /// <see cref="ApiControllerBase.ContractorScope"/>, and each action is limited to the role that
+    /// <see cref="ApiControllerBase.Access"/>, and each action is limited to the role that
     /// owns it. The contractor id always comes from the token, never from the request.
     /// </summary>
     [Route("api/claims")]
@@ -49,7 +49,7 @@ namespace RoofingCRM.Controllers.Claims
                 ContractorId = contractorId,
                 Search = search,
             };
-            var queue = await _claimService.GetListForTeamAsync(filter, token);
+            var queue = await _claimService.GetListForTeamAsync(filter, Access, token);
             return Ok(queue.Select(c => c.ToResponseDTO()).ToList());
         }
 
@@ -57,7 +57,7 @@ namespace RoofingCRM.Controllers.Claims
         [EndpointSummary("Claim detail. Findings are hidden from contractors until sent.")]
         public async Task<ActionResult<ClaimDetailResponseDTO>> GetById([FromRoute, Required] int claimId, CancellationToken token)
         {
-            var detail = await _claimService.GetByIdAsync(claimId, ContractorScope, token);
+            var detail = await _claimService.GetByIdAsync(claimId, Access, token);
 
             return detail is null
                 ? ProcProblem(DataLayer.ProcResult.NotFound, "Claim not found.")
@@ -93,7 +93,7 @@ namespace RoofingCRM.Controllers.Claims
 
         [HttpPost("{claimId:int}/submit")]
         [Authorize(Policy = Policies.Contractor)]
-        [EndpointSummary("Draft -> Submitted. Needs an Eagle report, an estimate and at least one photo.")]
+        [EndpointSummary("Draft -> Submitted. Needs an estimate and at least one photo; the Eagle report and links are optional.")]
         public async Task<ActionResult> Submit([FromRoute, Required] int claimId, CancellationToken token) =>
             NoContentOrProblem(await _claimService.SubmitAsync(claimId, ContractorId, UserId, token));
 
@@ -109,18 +109,18 @@ namespace RoofingCRM.Controllers.Claims
         [Authorize(Policy = Policies.Team)]
         [EndpointSummary("Assign or unassign a reviewer. Picking up a New claim moves it to InReview.")]
         public async Task<ActionResult> Assign([FromRoute, Required] int claimId, [FromBody] AssignRequestDTO request, CancellationToken token) =>
-            NoContentOrProblem(await _claimService.AssignAsync(claimId, request.AssignedToUserId, UserId, token));
+            NoContentOrProblem(await _claimService.AssignAsync(claimId, request.AssignedToUserId, UserId, Access, token));
 
         [HttpPost("{claimId:int}/request-info")]
         [Authorize(Policy = Policies.Team)]
         [EndpointSummary("Ask the contractor for more information.")]
         public async Task<ActionResult> RequestInfo([FromRoute, Required] int claimId, [FromBody] RequestInfoRequestDTO request, CancellationToken token) =>
-            NoContentOrProblem(await _claimService.RequestInfoAsync(claimId, UserId, request.Message!, token));
+            NoContentOrProblem(await _claimService.RequestInfoAsync(claimId, UserId, request.Message!, Access, token));
 
         [HttpPost("{claimId:int}/send-findings")]
         [Authorize(Policy = Policies.Team)]
         [EndpointSummary("Finalize findings and notify the contractor.")]
         public async Task<ActionResult> SendFindings([FromRoute, Required] int claimId, CancellationToken token) =>
-            NoContentOrProblem(await _claimService.SendFindingsAsync(claimId, UserId, token));
+            NoContentOrProblem(await _claimService.SendFindingsAsync(claimId, UserId, Access, token));
     }
 }

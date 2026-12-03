@@ -1,133 +1,241 @@
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Options;
 using RoofingCRM.Auth;
-using RoofingCRM.DataLayer.Entities.Contractors;
-using RoofingCRM.DataLayer.Interfaces.Contractors;
+using RoofingCRM.DataLayer;
+using RoofingCRM.DataLayer.Entities.Invites;
+using RoofingCRM.DataLayer.Interfaces.Invites;
 using RoofingCRM.DTO.Requests.Invites;
 using RoofingCRM.DTO.Responses.Invites;
 using RoofingCRM.Infrastructure.Notifications;
 using RoofingCRM.Services.Interfaces.Invites;
-using System.Net;
 
 namespace RoofingCRM.Services.Invites
 {
-    public class InviteService(Auth0Management auth0, IContractorRepository contractorRepository, IEmailSender emailSender,
-        IOptions<NotificationOptions> notificationOptions, IOptions<Auth0ManagementOptions> managementOptions,
-        IOptions<Auth0Options> auth0Options, ILogger<InviteService> logger) : IInviteService
+    public sealed class InvitationOptions
     {
-        private readonly Auth0Management _auth0 = auth0;
-        private readonly IContractorRepository _contractorRepository = contractorRepository;
-        private readonly IEmailSender _emailSender = emailSender;
-        private readonly NotificationOptions _notificationOptions = notificationOptions.Value;
-        private readonly Auth0ManagementOptions _managementOptions = managementOptions.Value;
-        private readonly Auth0Options _auth0Options = auth0Options.Value;
-        private readonly ILogger<InviteService> _logger = logger;
+        public const string Section = "Invitations";
 
-        public async Task<InviteResult> InviteAsync(InviteRequestDTO request, CancellationToken token)
+        /// <summary>How long an invite link works. Resending gives a fresh link and a fresh period.</summary>
+        public int LinkDays { get; set; } = 7;
+    }
+
+    public class InviteService(IInvitationRepository invitations, IIdentityAdmin identity, IEmailSender emailSender,
+        IOptions<NotificationOptions> notificationOptions, IOptions<InvitationOptions> invitationOptions,
+        ILogger<InviteService> logger) : IInviteService
+    {
+        private const string LinkNotUsable = "This invite link is invalid, has expired or has already been used. Ask for a new one.";
+
+        private readonly NotificationOptions _notify = notificationOptions.Value;
+        private readonly InvitationOptions _options = invitationOptions.Value;
+
+        // ---------- team ----------
+
+        public async Task<InviteResult<InviteResponseDTO>> CreateAsync(InviteRequestDTO request, int userId, AccessScope scope,
+            CancellationToken token)
         {
-            if (CheckConfigured() is { } notConfigured)
-            {
-                return notConfigured;
-            }
+            var isReviewer = scope.TeamScopeUserId is not null;
+            if (isReviewer && request.Role != Roles.Contractor)
+                return Fail(InviteOutcome.Forbidden, "Only admins can invite team members.");
+            if (isReviewer && request.AccountManagerUserId is not null && request.AccountManagerUserId != userId)
+                return Fail(InviteOutcome.Forbidden, "Companies you create are assigned to you. Ask an admin to reassign it.");
 
-            Contractor? company = null;
-            if (request.Role == Roles.Contractor)
+            var companyName = string.IsNullOrWhiteSpace(request.CompanyName) ? null : request.CompanyName.Trim();
+            var link = NewLink();
+
+            var (result, invitationId) = await invitations.CreateAsync(new NewInvitation(
+                Email: request.Email.Trim().ToLowerInvariant(),
+                Name: request.Name,
+                Role: request.Role,
+                ContractorId: request.ContractorId,
+                CompanyName: companyName,
+                AccountManagerUserId: companyName is null ? null : request.AccountManagerUserId ?? userId,
+                InvitedByUserId: userId,
+                TokenHash: link.Hash,
+                ExpiresAt: link.ExpiresAt), scope, token);
+
+            if (result != ProcResult.Ok)
             {
-                company = await _contractorRepository.GetByIdAsync(request.ContractorId!.Value, token);
-                if (company is not { IsActive: true })
+                return result switch
                 {
-                    return InviteResult.Fail(InviteOutcome.InvalidContractor, "Contractor not found or inactive.");
-                }
+                    ProcResult.NotFound => Fail(InviteOutcome.NotFound, "Contractor not found."),
+                    ProcResult.InvalidState => Fail(InviteOutcome.Conflict,
+                        "This email already has an account or an open invite. Resend the open invite instead."),
+                    _ => Fail(InviteOutcome.Invalid, "The account manager must be an active reviewer or admin."),
+                };
             }
 
-            var address = request.Email.Trim();
-            // Exactly the shape the post-login Action turns into token claims.
-            object appMetadata = request.Role == Roles.Contractor
-                ? new { role = request.Role, contractorId = request.ContractorId }
-                : new { role = request.Role };
+            var invite = (await invitations.GetByIdAsync(invitationId, AccessScope.Unrestricted, token))!;
+            return InviteResult<InviteResponseDTO>.Ok(await SendAsync(invite, link, token));
+        }
+
+        public async Task<List<InviteResponseDTO>> GetOpenAsync(AccessScope scope, CancellationToken token) =>
+            (await invitations.GetOpenAsync(scope, token)).Select(ToDTO).ToList();
+
+        public async Task<InviteResult<InviteResponseDTO>> ResendAsync(int invitationId, AccessScope scope, CancellationToken token)
+        {
+            var link = NewLink();
+            if (await invitations.RefreshAsync(invitationId, link.Hash, link.ExpiresAt, scope, token) != ProcResult.Ok)
+                return Fail(InviteOutcome.NotFound, "Invite not found.");
+
+            var invite = (await invitations.GetByIdAsync(invitationId, scope, token))!;
+            return InviteResult<InviteResponseDTO>.Ok(await SendAsync(invite, link, token));
+        }
+
+        public async Task<InviteResult<bool>> RevokeAsync(int invitationId, int userId, AccessScope scope, CancellationToken token) =>
+            await invitations.RevokeAsync(invitationId, userId, scope, token) == ProcResult.Ok
+                ? InviteResult<bool>.Ok(true)
+                : InviteResult<bool>.Fail(InviteOutcome.NotFound, "Invite not found.");
+
+        // ---------- invitee ----------
+
+        public async Task<InviteLookupResponseDTO?> LookupAsync(string inviteToken, CancellationToken token)
+        {
+            var invite = await invitations.GetUsableByTokenAsync(Hash(inviteToken), token);
+            return invite is null ? null : new InviteLookupResponseDTO
+            {
+                Email = invite.Email,
+                Name = invite.Name,
+                Role = invite.Role,
+                CompanyName = invite.ContractorName,
+                InvitedByName = invite.InvitedByName,
+                ExpiresAt = invite.ExpiresAt,
+            };
+        }
+
+        public async Task<InviteResult<RedeemInviteResponseDTO>> RedeemAsync(string inviteToken, string authId, CancellationToken token)
+        {
+            if (!identity.IsConfigured)
+                return RedeemFail(InviteOutcome.NotConfigured, "Sign-up is not configured yet (Auth0:Management). Contact support.");
+
+            var invite = await invitations.GetUsableByTokenAsync(Hash(inviteToken), token);
+            if (invite is null)
+                return RedeemFail(InviteOutcome.NotFound, LinkNotUsable);
+
+            IdentityUser? user;
+            try
+            {
+                user = await identity.GetUserAsync(authId, token);
+            }
+            catch (IdentityProviderException ex)
+            {
+                return RedeemProviderFailed(ex);
+            }
+
+            if (user is null)
+                return RedeemFail(InviteOutcome.Forbidden, "Your sign-in could not be found. Sign out and try the link again.");
+            if (user.Role is not null)
+                return RedeemFail(InviteOutcome.Conflict, "Your account is already set up. Sign in normally.");
+            if (!string.Equals(user.Email?.Trim(), invite.Email, StringComparison.OrdinalIgnoreCase))
+                return RedeemFail(InviteOutcome.Forbidden,
+                    $"This invite was sent to {invite.Email}. Sign out, then sign up or sign in with that email address.");
+
+            // Claim first so the link can never be used twice, even by two people at once.
+            if (await invitations.ClaimAsync(invite.InvitationId, authId, token) != ProcResult.Ok)
+                return RedeemFail(InviteOutcome.NotFound, LinkNotUsable);
 
             try
             {
-                var userId = await _auth0.CreateUserAsync(address, request.Name?.Trim(), appMetadata, token);
-                return InviteResult.Sent(await DeliverAsync(userId, address, request.Name, company?.Name, token));
+                await identity.SetAccessAsync(authId, invite.Role, invite.ContractorId, markEmailVerified: !user.EmailVerified,
+                    name: NameToSet(user, invite.Name), token);
             }
-            catch (Auth0ManagementException ex) when (ex.Status == HttpStatusCode.Conflict)
+            catch (IdentityProviderException ex)
             {
-                return InviteResult.Fail(InviteOutcome.AlreadyExists,
-                    "A user with this email already exists. Use resend to send a new link.");
+                await invitations.ReleaseAsync(invite.InvitationId, authId, CancellationToken.None);
+                return RedeemProviderFailed(ex);
             }
-            catch (Auth0ManagementException ex)
-            {
-                return ProviderFailed(ex);
-            }
+
+            logger.LogInformation("Invite {InvitationId} redeemed by {AuthId} as {Role} (contractor {ContractorId})",
+                invite.InvitationId, authId, invite.Role, invite.ContractorId);
+            return InviteResult<RedeemInviteResponseDTO>.Ok(new RedeemInviteResponseDTO { Role = invite.Role, ContractorId = invite.ContractorId });
         }
 
-        public async Task<InviteResult> ResendAsync(string email, CancellationToken token)
-        {
-            if (CheckConfigured() is { } notConfigured)
-            {
-                return notConfigured;
-            }
+        // ---------- helpers ----------
 
+        /// <summary>
+        /// The invite's name, if the user doesn't have a real one yet. Auth0 names a database sign-up
+        /// after its email address, which is what would otherwise show in the app (e.g. the "Managed by"
+        /// list). A name they brought with them (Google sign-in) is kept.
+        /// </summary>
+        internal static string? NameToSet(IdentityUser user, string? inviteName)
+        {
+            if (string.IsNullOrWhiteSpace(inviteName))
+                return null;
+            var current = user.Name?.Trim();
+            var placeholder = string.IsNullOrEmpty(current)
+                || string.Equals(current, user.Email?.Trim(), StringComparison.OrdinalIgnoreCase);
+            return placeholder ? inviteName.Trim() : null;
+        }
+
+        private sealed record Link(string Token, byte[] Hash, DateTime ExpiresAt);
+
+        /// <summary>256 random bits, URL-safe. Only the hash is stored.</summary>
+        private Link NewLink()
+        {
+            var raw = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+            return new Link(raw, Hash(raw), DateTime.UtcNow.AddDays(_options.LinkDays));
+        }
+
+        private static byte[] Hash(string inviteToken) => SHA256.HashData(Encoding.UTF8.GetBytes(inviteToken.Trim()));
+
+        private string JoinUrl(string inviteToken) => $"{_notify.AppBaseUrl.TrimEnd('/')}/join?invite={inviteToken}";
+
+        /// <summary>Emails the link. A failed send does not fail the request: the response carries the link.</summary>
+        private async Task<InviteResponseDTO> SendAsync(Invitation invite, Link link, CancellationToken token)
+        {
+            var dto = ToDTO(invite);
+            dto.InviteUrl = JoinUrl(link.Token);
+
+            var greeting = string.IsNullOrWhiteSpace(invite.Name) ? "Hello," : $"Hello {invite.Name.Trim()},";
+            var joining = invite.ContractorName is null ? "the Claims Portal review team" : $"{invite.ContractorName} on Claims Portal";
+            var from = invite.InvitedByName ?? "Our team";
             try
             {
-                var user = await _auth0.FindByEmailAsync(email.Trim(), token);
-                if (user is null)
-                {
-                    return InviteResult.Fail(InviteOutcome.UserNotFound, "No user with this email.");
-                }
+                await emailSender.SendAsync(invite.Email, $"{from} invited you to Claims Portal",
+                    $"""
+                    {greeting}
 
-                return InviteResult.Sent(await DeliverAsync(user.UserId, user.Email ?? email.Trim(), user.Name, null, token));
+                    {from} invited you to join {joining}. Create your account here:
+                    {dto.InviteUrl}
+
+                    Use this email address ({invite.Email}) when you sign up. The link works once and
+                    expires on {invite.ExpiresAt:MMMM d, yyyy} (UTC).
+                    """, token);
+                dto.EmailSent = true;
             }
-            catch (Auth0ManagementException ex)
+            catch (Exception ex)
             {
-                return ProviderFailed(ex);
+                logger.LogError(ex, "Invite email to {Email} failed (invitation {InvitationId})", invite.Email, invite.InvitationId);
+                dto.EmailSent = false;
             }
+            return dto;
         }
 
-        /// <summary>Gets the set-password link to the user, by whichever sender is configured.</summary>
-        private async Task<InviteResponseDTO> DeliverAsync(string userId, string address, string? name, string? companyName, CancellationToken token)
+        private static InviteResponseDTO ToDTO(Invitation i) => new()
         {
-            if (_managementOptions.Auth0SendsInvites)
-            {
-                await _auth0.SendPasswordEmailAsync(address, token);
-                return new InviteResponseDTO { AuthId = userId, Email = address, SentBy = "Auth0" };
-            }
+            InvitationId = i.InvitationId,
+            Email = i.Email,
+            Name = i.Name,
+            Role = i.Role,
+            ContractorId = i.ContractorId,
+            ContractorName = i.ContractorName,
+            InvitedByName = i.InvitedByName,
+            CreatedAt = i.CreatedAt,
+            ExpiresAt = i.ExpiresAt,
+            IsExpired = i.IsExpired,
+        };
 
-            var (link, expires) = await _auth0.CreatePasswordLinkAsync(userId, _notificationOptions.AppBaseUrl, token);
-            await SendInviteEmailAsync(address, name, companyName, link, expires, token);
-            return new InviteResponseDTO { AuthId = userId, Email = address, SentBy = "App", LinkExpiresAt = expires };
-        }
+        private static InviteResult<InviteResponseDTO> Fail(InviteOutcome outcome, string detail) =>
+            InviteResult<InviteResponseDTO>.Fail(outcome, detail);
 
-        private Task SendInviteEmailAsync(string to, string? name, string? companyName, Uri link, DateTimeOffset expires, CancellationToken token)
+        private static InviteResult<RedeemInviteResponseDTO> RedeemFail(InviteOutcome outcome, string detail) =>
+            InviteResult<RedeemInviteResponseDTO>.Fail(outcome, detail);
+
+        private InviteResult<RedeemInviteResponseDTO> RedeemProviderFailed(IdentityProviderException ex)
         {
-            var greeting = string.IsNullOrWhiteSpace(name) ? "Hello," : $"Hello {name.Trim()},";
-            var forCompany = companyName is null ? "" : $" for {companyName}";
-            return _emailSender.SendAsync(to, "You've been invited to Roofing Claims",
-                $"""
-                {greeting}
-
-                An account has been created for you{forCompany}. Set your password here:
-                {link}
-
-                This link works once and expires {expires:MMMM d, yyyy} (UTC). After setting your
-                password you'll be taken to the sign-in page.
-                """, token);
-        }
-
-        /// <summary>Checked before creating anything, so a missing setting never leaves a half-invited user.</summary>
-        private InviteResult? CheckConfigured()
-        {
-            string? missing = !_auth0.IsConfigured ? "Auth0:Management:ClientId and ClientSecret"
-                : _managementOptions.Auth0SendsInvites && string.IsNullOrWhiteSpace(_auth0Options.ClientId) ? "Auth0:ClientId (the SPA app's Client ID)"
-                : null;
-
-            return missing is null ? null : InviteResult.Fail(InviteOutcome.NotConfigured, $"Invites need {missing} (see README).");
-        }
-
-        private InviteResult ProviderFailed(Auth0ManagementException ex)
-        {
-            _logger.LogError(ex, "Auth0 Management call failed");
-            return InviteResult.Fail(InviteOutcome.ProviderFailed, "The identity provider rejected the request. Check the API logs.");
+            logger.LogError(ex, "Identity provider call failed during invite redeem");
+            return RedeemFail(InviteOutcome.ProviderFailed, "Your account could not be set up right now. Try the link again in a minute.");
         }
     }
 }

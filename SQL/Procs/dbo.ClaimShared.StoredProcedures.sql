@@ -4,19 +4,23 @@ GO
 
 /* ============================================================
    Procs used by both views. @ContractorId = NULL means a team user.
+   @TeamScopeUserId (no default): a Reviewer's UserId limits the team view
+   to the companies they manage; NULL for admins and contractors.
    ============================================================ */
 
 /*
  Claim detail. Returns 1 with NO result sets when the claim does not exist or
- is not visible to the caller. Otherwise four result sets, in this order:
+ is not visible to the caller. Otherwise five result sets, in this order:
    1. header (one row)
    2. files (uploaded, not deleted)
    3. findings - team: always; contractor: only once StatusId = 5
    4. events   - contractor: IsInternal = 0 only
+   5. links    (not deleted)
 */
 CREATE OR ALTER PROCEDURE dbo.ClaimGetById
-    @ClaimId      INT,
-    @ContractorId INT = NULL
+    @ClaimId         INT,
+    @ContractorId    INT = NULL,
+    @TeamScopeUserId INT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -27,7 +31,9 @@ BEGIN
     FROM dbo.Claim
     WHERE ClaimId = @ClaimId AND IsDeleted = 0
       AND (@ContractorId IS NULL OR ContractorId = @ContractorId)
-      AND (@ContractorId IS NOT NULL OR StatusId > 1);
+      AND (@ContractorId IS NOT NULL OR StatusId > 1)
+      AND (@TeamScopeUserId IS NULL OR ContractorId IN
+            (SELECT ContractorId FROM dbo.Contractor WHERE AccountManagerUserId = @TeamScopeUserId));
 
     IF @StatusId IS NULL RETURN 1;
 
@@ -74,6 +80,13 @@ BEGIN
     LEFT JOIN dbo.AppUser u ON u.UserId = e.ActorUserId
     WHERE e.ClaimId = @ClaimId AND (@ContractorId IS NULL OR e.IsInternal = 0)
     ORDER BY e.CreatedAt, e.ClaimEventId;
+
+    -- 5. links
+    SELECT l.ClaimLinkId, l.Url, l.Label, l.CreatedAt, u.DisplayName AS AddedByName
+    FROM dbo.ClaimLink l
+    JOIN dbo.AppUser u ON u.UserId = l.AddedByUserId
+    WHERE l.ClaimId = @ClaimId AND l.IsDeleted = 0
+    ORDER BY l.CreatedAt, l.ClaimLinkId;
 
     RETURN 0;
 END

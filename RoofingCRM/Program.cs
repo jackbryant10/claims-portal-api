@@ -1,9 +1,11 @@
 using RoofingCRM.Auth;
 using RoofingCRM.DataLayer.Interfaces.Claims;
 using RoofingCRM.DataLayer.Interfaces.Contractors;
+using RoofingCRM.DataLayer.Interfaces.Invites;
 using RoofingCRM.DataLayer.Interfaces.Users;
 using RoofingCRM.DataLayer.Repository.Claims;
 using RoofingCRM.DataLayer.Repository.Contractors;
+using RoofingCRM.DataLayer.Repository.Invites;
 using RoofingCRM.DataLayer.Repository.Users;
 using RoofingCRM.Infrastructure.Json;
 using RoofingCRM.Infrastructure.Notifications;
@@ -46,14 +48,16 @@ services.AddCors(o => o.AddDefaultPolicy(p => p
 services.AddRoofingAuth(config, builder.Environment);
 services.Configure<Auth0ManagementOptions>(config.GetSection(Auth0ManagementOptions.Section));
 services.AddHttpClient(Auth0Management.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
-services.AddSingleton<Auth0Management>();
+services.AddSingleton<IIdentityAdmin, Auth0Management>();
 
 // ---------- repositories ----------
 services.AddScoped<IAppUserRepository, AppUserRepository>();
 services.AddScoped<IClaimRepository, ClaimRepository>();
 services.AddScoped<IClaimFileRepository, ClaimFileRepository>();
 services.AddScoped<IFindingRepository, FindingRepository>();
+services.AddScoped<IClaimLinkRepository, ClaimLinkRepository>();
 services.AddScoped<IContractorRepository, ContractorRepository>();
+services.AddScoped<IInvitationRepository, InvitationRepository>();
 
 // ---------- services ----------
 services.AddScoped<IClaimService, ClaimService>();
@@ -68,7 +72,12 @@ services.AddSingleton<BlobStorage>();
 services.AddHostedService<BlobStorageInitializer>();
 
 services.Configure<NotificationOptions>(config.GetSection(NotificationOptions.Section));
-services.AddSingleton<IEmailSender, LoggingEmailSender>();   // swap for a real sender (ACS/SendGrid) later
+services.Configure<InvitationOptions>(config.GetSection(InvitationOptions.Section));
+services.Configure<EmailOptions>(config.GetSection(EmailOptions.Section));
+if (config.GetSection(EmailOptions.Section).Get<EmailOptions>()?.UseSmtp == true)
+    services.AddSingleton<IEmailSender, SmtpEmailSender>();
+else
+    services.AddSingleton<IEmailSender, LoggingEmailSender>();   // no Email:SmtpHost: emails only go to the log
 
 var app = builder.Build();
 
@@ -90,3 +99,6 @@ app.MapHealthChecks("/health").AllowAnonymous();
 app.MapControllers();
 
 app.Run();
+
+/// <summary>Lets RoofingCRM.Tests start the API in-process (WebApplicationFactory&lt;Program&gt;).</summary>
+public partial class Program;

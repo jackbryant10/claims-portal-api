@@ -36,8 +36,13 @@ public sealed class BlobStorage(BlobServiceClient service, IOptions<BlobStorageO
     public (Uri Url, DateTimeOffset ExpiresAt) GetUploadUrl(string blobName)
         => GetSas(blobName, BlobSasPermissions.Create | BlobSasPermissions.Write, _options.UploadUrlMinutes, null);
 
-    public (Uri Url, DateTimeOffset ExpiresAt) GetDownloadUrl(string container, string blobName, string downloadFileName)
-        => GetSas(blobName, BlobSasPermissions.Read, _options.DownloadUrlMinutes, downloadFileName, container);
+    /// <summary>
+    /// Read URL. By default the browser downloads the file. With <paramref name="inlineContentType"/> it shows
+    /// the file instead (previews): the URL then also sets the Content-Type, because uploads don't store one.
+    /// </summary>
+    public (Uri Url, DateTimeOffset ExpiresAt) GetDownloadUrl(string container, string blobName, string downloadFileName,
+        string? inlineContentType = null)
+        => GetSas(blobName, BlobSasPermissions.Read, _options.DownloadUrlMinutes, downloadFileName, container, inlineContentType);
 
     /// <summary>Returns the blob's size, or null if it was never uploaded.</summary>
     public async Task<long?> GetSizeAsync(string container, string blobName, CancellationToken ct)
@@ -57,7 +62,7 @@ public sealed class BlobStorage(BlobServiceClient service, IOptions<BlobStorageO
         => await service.GetBlobContainerClient(container).GetBlobClient(blobName).DeleteIfExistsAsync(cancellationToken: ct);
 
     private (Uri, DateTimeOffset) GetSas(string blobName, BlobSasPermissions permissions, int minutes,
-        string? downloadFileName, string? container = null)
+        string? downloadFileName, string? container = null, string? inlineContentType = null)
     {
         var blob = service.GetBlobContainerClient(container ?? _options.Container).GetBlobClient(blobName);
         if (!blob.CanGenerateSasUri)
@@ -72,7 +77,12 @@ public sealed class BlobStorage(BlobServiceClient service, IOptions<BlobStorageO
             StartsOn = DateTimeOffset.UtcNow.AddMinutes(-2),   // clock skew
         };
         if (downloadFileName is not null)
-            sas.ContentDisposition = $"attachment; filename=\"{SafeHeaderFileName(downloadFileName)}\"";
+        {
+            var disposition = inlineContentType is null ? "attachment" : "inline";
+            sas.ContentDisposition = $"{disposition}; filename=\"{SafeHeaderFileName(downloadFileName)}\"";
+        }
+        if (inlineContentType is not null)
+            sas.ContentType = inlineContentType;
 
         return (blob.GenerateSasUri(sas), expires);
     }

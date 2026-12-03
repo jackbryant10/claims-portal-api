@@ -9,6 +9,12 @@ namespace RoofingCRM.DataLayer.Entities.Contractors
         public string? Phone { get; set; }
         public bool IsActive { get; set; }
         public DateTime CreatedAt { get; set; }
+
+        /// <summary>The team member who manages this company. Null = unassigned (admins only).</summary>
+        public int? AccountManagerUserId { get; set; }
+        public string? AccountManagerName { get; set; }
+        public string? AccountManagerEmail { get; set; }
+
         public int UserCount { get; set; }
         public int ClaimCount { get; set; }
     }
